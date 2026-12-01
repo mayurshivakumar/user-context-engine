@@ -2,6 +2,28 @@
 
 User Context Engine extracts and stores user memories with source evidence, then retrieves relevant context for an integrating application. The application owns the final model call. The local P0 implements the REST contract and retrieval rules in the [PRD](user_context_engine_prd.md).
 
+## How it works
+
+```mermaid
+sequenceDiagram
+  accTitle: From an earlier interaction to a later answer
+  accDescr: The application submits an event and later retrieves context from the engine for its own model call.
+  participant App as Application
+  participant Engine as Local Hapi engine
+  participant DB as PostgreSQL<br/>with pgvector
+
+  App->>Engine: Submit turns or profile fields
+  Engine->>DB: Save scoped memories and evidence
+  Engine-->>App: Event and memory IDs
+  App->>Engine: Request context for a new question
+  Engine->>DB: Search selected scopes
+  DB-->>Engine: Candidate memories and evidence
+  Engine-->>App: Context, provenance, and warnings
+  Note over App: App calls its<br/>answer model
+```
+
+Follow a project preference from one conversation to a later answer, then see how to correct or remove it. [Atlas walkthrough](docs/visual-guide.md)
+
 ## Quickstart
 
 Run these commands with Docker running locally and Node.js 24 selected. PostgreSQL runs in Docker. Hapi runs directly on the laptop.
