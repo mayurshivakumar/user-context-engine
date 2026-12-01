@@ -1,0 +1,40 @@
+{
+  "name": "user-context-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "dev": "nodemon --watch src --signal SIGTERM --exec \"node --env-file-if-exists=.env\" src/index.js",
+    "db:migrate": "node --env-file-if-exists=.env src/migrate.js",
+    "lint": "eslint .",
+    "test": "node --env-file-if-exists=.env --test test/*.test.js",
+    "smoke:openai": "node --env-file-if-exists=.env examples/integration.js",
+    "benchmark:check": "node --env-file-if-exists=.env benchmark/run.js --check",
+    "benchmark": "node --env-file-if-exists=.env benchmark/run.js"
+  },
+  "dependencies": {
+    "@hapi/hapi": "^21.4.14",
+    "@hapi/inert": "^7.1.3",
+    "@hapi/vision": "^7.0.3",
+    "hapi-swagger": "^17.3.2",
+    "joi": "^17.13.9",
+    "luxon": "^3.7.2",
+    "openai": "^6.26.0",
+    "pg": "^8.16.3",
+    "pg-hstore": "^2.3.4",
+    "pgvector": "^0.3.1",
+    "sequelize": "^6.37.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.5",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.4.1",
+    "globals": "^17.6.0",
+    "nodemon": "3.1.11"
+  }
+}

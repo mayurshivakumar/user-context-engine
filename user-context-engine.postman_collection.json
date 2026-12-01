@@ -1,0 +1,237 @@
+{
+  "info": {
+    "name": "User Context Engine",
+    "description": "Nine P0 operations of the User Context Engine POC. Start the service locally (default http://127.0.0.1:3000) and adjust the collection variables as needed. The Ingest events request stores the first returned memory ID in the memoryId variable.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:3000" },
+    { "key": "userId", "value": "usr_123" },
+    { "key": "applicationId", "value": "app_ide_assistant" },
+    { "key": "memoryId", "value": "mem_001" }
+  ],
+  "item": [
+    {
+      "name": "Ingest events",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200 || pm.response.code === 201) {",
+              "  const body = pm.response.json();",
+              "  if (Array.isArray(body.memoryIds) && body.memoryIds.length) {",
+              "    pm.collectionVariables.set('memoryId', body.memoryIds[0]);",
+              "  }",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}", "description": "Replays a committed result for the same operation and scope.", "disabled": true }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/events",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "events"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"applicationId\": \"{{applicationId}}\",\n  \"observedAt\": \"2026-11-25T15:30:00Z\",\n  \"timeZone\": \"America/Chicago\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"I prefer TypeScript for the Atlas backend.\"\n    }\n  ]\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "description": "Extract memories from conversation turns. Supply either `messages` or `profileFields`."
+      }
+    },
+    {
+      "name": "Ingest profile fields",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}", "disabled": true }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/events",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "events"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"applicationId\": \"{{applicationId}}\",\n  \"profileFields\": {\n    \"preferredLanguage\": \"TypeScript\"\n  }\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      }
+    },
+    {
+      "name": "Retrieve context",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{baseUrl}}/v1/context/retrieve",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "context", "retrieve"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"applicationId\": \"{{applicationId}}\",\n  \"mode\": \"combined\",\n  \"query\": \"Help me design the Atlas backend\",\n  \"filters\": {\n    \"minConfidence\": 0.8,\n    \"includeInferred\": true,\n    \"includeConflicts\": false\n  },\n  \"limits\": {\n    \"maxMemories\": 10\n  }\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "description": "`mode` is `exact` (default) or `combined`. `filters.categories` accepts profile, preferences, skills, interests, goals, constraints, projects, decisions, events."
+      }
+    },
+    {
+      "name": "List memories",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/users/{{userId}}/memories?applicationId={{applicationId}}&limit=25&offset=0",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "users", "{{userId}}", "memories"],
+          "query": [
+            { "key": "applicationId", "value": "{{applicationId}}" },
+            { "key": "q", "value": "Atlas", "disabled": true },
+            { "key": "limit", "value": "25" },
+            { "key": "offset", "value": "0" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get profile",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/users/{{userId}}/profile?applicationId={{applicationId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "users", "{{userId}}", "profile"],
+          "query": [{ "key": "applicationId", "value": "{{applicationId}}" }]
+        }
+      }
+    },
+    {
+      "name": "Get memory",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/memories/{{memoryId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "memories", "{{memoryId}}"]
+        },
+        "description": "Memory with evidence and version history."
+      }
+    },
+    {
+      "name": "Correct memory (validity only)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}", "disabled": true }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/memories/{{memoryId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "memories", "{{memoryId}}"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"validUntil\": \"2026-12-01T00:00:00Z\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "description": "Exactly one shape per request: `{status: \"archived\"}` alone, `claim` + `content` together, or `validFrom` and/or `validUntil` only."
+      }
+    },
+    {
+      "name": "Correct memory (claim and content)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}", "disabled": true }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/memories/{{memoryId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "memories", "{{memoryId}}"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Prefers TypeScript for the Atlas backend\",\n  \"claim\": {\n    \"relationship\": \"preferredLanguage\",\n    \"value\": \"TypeScript\",\n    \"qualifiers\": {\n      \"project\": \"Atlas\",\n      \"task\": \"backend\"\n    }\n  }\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      }
+    },
+    {
+      "name": "Archive memory",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}", "disabled": true }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/memories/{{memoryId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "memories", "{{memoryId}}"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"archived\"\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      }
+    },
+    {
+      "name": "Suppress memory",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Idempotency-Key", "value": "{{$guid}}", "disabled": true }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/memories/{{memoryId}}/suppress",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "memories", "{{memoryId}}", "suppress"]
+        },
+        "description": "Suppression is independent of archiving. No request body."
+      }
+    },
+    {
+      "name": "Delete memory",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Idempotency-Key", "value": "{{$guid}}", "disabled": true }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/memories/{{memoryId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "memories", "{{memoryId}}"]
+        }
+      }
+    },
+    {
+      "name": "Purge user (all scopes)",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/users/{{userId}}/memories",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "users", "{{userId}}", "memories"]
+        },
+        "description": "Destructive: erases every memory, evidence record, and idempotency record for the user across all scopes. Returns 204."
+      }
+    }
+  ]
+}

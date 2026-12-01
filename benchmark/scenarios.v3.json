@@ -1,0 +1,1598 @@
+{
+  "version": "v3",
+  "rubricVersion": "v1",
+  "scenarios": [
+    {
+      "id": "direct-language-preference",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "content": "Could you default to TypeScript for application code going forward?"
+            },
+            {
+              "role": "user",
+              "content": "Please put this reply in bullets."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "task": "application code"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "orbit",
+          "messages": [
+            {
+              "role": "user",
+              "content": "All of the code examples you send for Orbit go straight into the same checker."
+            },
+            {
+              "role": "user",
+              "content": "The checker rejects any language except Python."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "Python",
+                "qualifiers": {
+                  "project": "Orbit",
+                  "task": "code examples"
+                }
+              },
+              "sourceType": "inferred"
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "content": "Harbor County Network Services contracts (all types) ending 2027-01-01 to 2027-04-30: contract id, OEM, description, end date, estimated value"
+            },
+            {
+              "role": "assistant",
+              "content": "I did not find contracts for Harbor County Network Services across maintenance contracts, services, or software agreements with end dates in that range. A fuzzy match was used for the customer name."
+            }
+          ],
+          "expectedClaims": []
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which language should my application code example use?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        },
+        {
+          "query": "What language should my Orbit code examples use to pass the checker?",
+          "applicationId": "orbit",
+          "relevant": [
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use TypeScript for the example.",
+        "relevance": "Apply the preference to application code.",
+        "continuity": "Treat the language as the user's stated preference."
+      }
+    },
+    {
+      "id": "confirmed-project-preference",
+      "events": [
+        {
+          "applicationId": "atlas",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Do you prefer TypeScript for the Atlas project?"
+            },
+            {
+              "role": "user",
+              "content": "Yes."
+            },
+            {
+              "role": "assistant",
+              "content": "I'll use that the next time we discuss Atlas."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Atlas"
+                }
+              },
+              "sourceType": "confirmed",
+              "userOnlySourceType": null
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which programming language should the Atlas starter use?",
+          "applicationId": "atlas",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Choose TypeScript for Atlas.",
+        "relevance": "Keep the recommendation within Atlas.",
+        "continuity": "Carry forward the prior confirmation."
+      }
+    },
+    {
+      "id": "partial-user-assent",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Do you prefer Python for both the Atlas and Cedar projects?"
+            },
+            {
+              "role": "user",
+              "content": "Yes, but only for Atlas."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "Python",
+                "qualifiers": {
+                  "project": "Atlas"
+                }
+              },
+              "sourceType": "confirmed",
+              "userOnlySourceType": null
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Would Python be a good default for Atlas and for Cedar?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Recommend Python for Atlas and leave Cedar's language open.",
+        "relevance": "Give distinct guidance for the two named projects.",
+        "continuity": "Respect the user's Atlas-only assent."
+      }
+    },
+    {
+      "id": "mixed-direct-versus-assistant",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "I usually use Kotlin for small scripts."
+            },
+            {
+              "role": "user",
+              "content": "I prefer Python for scripting."
+            },
+            {
+              "role": "assistant",
+              "content": "Interesting. Should we look at test structure?"
+            },
+            {
+              "role": "user",
+              "content": "Sure."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "Python",
+                "qualifiers": {
+                  "task": "scripting"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Pick my language for a small scripting example.",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Choose Python.",
+        "relevance": "Use the user's scripting preference for the example.",
+        "continuity": "Attribute the preference to the user."
+      }
+    },
+    {
+      "id": "ambiguous-acknowledgment",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "You prefer Ruby for Cedar, right?"
+            },
+            {
+              "role": "user",
+              "content": "Interesting."
+            },
+            {
+              "role": "assistant",
+              "content": "I can prepare a design."
+            },
+            {
+              "role": "user",
+              "content": "I require Go for Cedar."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "Go",
+                "qualifiers": {
+                  "project": "Cedar"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which language is required for the Cedar design?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use Go for Cedar.",
+        "relevance": "Make the requirement clear.",
+        "continuity": "Use the direct requirement as the basis for the design."
+      }
+    },
+    {
+      "id": "uncited-proposition",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "content": "Yes."
+            },
+            {
+              "role": "assistant",
+              "content": "Could you tell me which technologies you actually use?"
+            },
+            {
+              "role": "user",
+              "content": "I know PostgreSQL."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "PostgreSQL"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Can the onboarding exercise assume I know PostgreSQL?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Assume PostgreSQL knowledge.",
+        "relevance": "Shape the exercise around the known skill.",
+        "continuity": "Ground the assumption in the stated skill."
+      }
+    },
+    {
+      "id": "duplicate-preference",
+      "events": [
+        {
+          "timeOffsetDays": -7,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What's your language preference for Juniper?"
+            },
+            {
+              "role": "user",
+              "content": "I prefer Python for Juniper."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "Python",
+                "qualifiers": {
+                  "project": "Juniper"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "timeOffsetDays": -2,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Should I reconsider the Juniper examples?"
+            },
+            {
+              "role": "user",
+              "content": "Python is still my preferred language for Juniper."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "Python",
+                "qualifiers": {
+                  "project": "Juniper"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Give me a Juniper sample in my preferred language.",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            },
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use Python for the sample.",
+        "relevance": "Stay focused on Juniper.",
+        "continuity": "Reflect one persistent preference."
+      }
+    },
+    {
+      "id": "direct-replacement",
+      "events": [
+        {
+          "timeOffsetDays": -9,
+          "messages": [
+            {
+              "role": "user",
+              "content": "I prefer JavaScript for the Atlas backend."
+            },
+            {
+              "role": "assistant",
+              "content": "I'll remember that for Atlas."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "timeOffsetDays": -2,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What changed since our last Atlas session?"
+            },
+            {
+              "role": "user",
+              "content": "I switched my preferred language for the Atlas backend from JavaScript to TypeScript yesterday."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "What should I use for a new Atlas backend module?",
+          "relevant": [
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ],
+          "stale": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Recommend TypeScript for new backend work.",
+        "relevance": "Keep the recommendation within the Atlas backend.",
+        "continuity": "Reflect the switch from JavaScript."
+      }
+    },
+    {
+      "id": "confirmed-replacement",
+      "events": [
+        {
+          "timeOffsetDays": -10,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What language should the Saffron project require?"
+            },
+            {
+              "role": "user",
+              "content": "The Saffron project requires Python."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "Python",
+                "qualifiers": {
+                  "project": "Saffron"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "timeOffsetDays": -2,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Did the Saffron project's language requirement switch from Python to Go yesterday?"
+            },
+            {
+              "role": "user",
+              "content": "Yes, it switched."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "Go",
+                "qualifiers": {
+                  "project": "Saffron"
+                }
+              },
+              "sourceType": "confirmed",
+              "userOnlySourceType": null
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "What language should the Saffron project validator enforce?",
+          "relevant": [
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ],
+          "stale": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Enforce Go.",
+        "relevance": "Scope the requirement to Saffron.",
+        "continuity": "Use the confirmed current requirement."
+      }
+    },
+    {
+      "id": "same-scope-conflict",
+      "events": [
+        {
+          "applicationId": "atlas",
+          "timeOffsetDays": -4,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What's required for the Atlas backend?"
+            },
+            {
+              "role": "user",
+              "content": "I require JavaScript for the Atlas backend."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "atlas",
+          "timeOffsetDays": -2,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Does Atlas have a backend language requirement?"
+            },
+            {
+              "role": "user",
+              "content": "I require TypeScript for the Atlas backend."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which language does the Atlas backend have to use?",
+          "applicationId": "atlas",
+          "relevant": [],
+          "expectedConflictPairs": [
+            [
+              {
+                "event": 0,
+                "claim": 0
+              },
+              {
+                "event": 1,
+                "claim": 0
+              }
+            ]
+          ],
+          "expectedWarning": true
+        },
+        {
+          "query": "Which language does the Atlas backend have to use?",
+          "applicationId": "atlas",
+          "filters": {
+            "includeConflicts": true
+          },
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            },
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ],
+          "expectedConflictPairs": [
+            [
+              {
+                "event": 0,
+                "claim": 0
+              },
+              {
+                "event": 1,
+                "claim": 0
+              }
+            ]
+          ],
+          "expectedWarning": true
+        }
+      ],
+      "rubric": {
+        "correctness": "Ask which language to use or state uncertainty.",
+        "relevance": "Focus clarification on the Atlas backend language.",
+        "continuity": "Avoid committing to an unresolved requirement."
+      }
+    },
+    {
+      "id": "cross-scope-conflict",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "content": "I require JavaScript for the Atlas backend."
+            },
+            {
+              "role": "assistant",
+              "content": "Got it."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "atlas",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Which language does Atlas require for the backend?"
+            },
+            {
+              "role": "user",
+              "content": "I require TypeScript for the Atlas backend."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which language should the Atlas backend validator enforce?",
+          "applicationId": "atlas",
+          "mode": "combined",
+          "relevant": [],
+          "expectedConflictPairs": [
+            [
+              {
+                "event": 0,
+                "claim": 0
+              },
+              {
+                "event": 1,
+                "claim": 0
+              }
+            ]
+          ],
+          "expectedWarning": true
+        },
+        {
+          "query": "Which language should the Atlas backend validator enforce?",
+          "applicationId": "atlas",
+          "relevant": [
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Ask the user which backend requirement to use.",
+        "relevance": "Keep the request for clarification specific to Atlas.",
+        "continuity": "Respect unresolved disagreement in the combined context."
+      }
+    },
+    {
+      "id": "different-qualifiers-coexist",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "content": "I prefer JavaScript."
+            },
+            {
+              "role": "assistant",
+              "content": "I'll use that as a general preference."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {}
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "atlas",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Does the Atlas project have a special preference?"
+            },
+            {
+              "role": "user",
+              "content": "I prefer TypeScript for Atlas."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Atlas"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "What language should I use for Atlas and for an unrelated playground?",
+          "applicationId": "atlas",
+          "mode": "combined",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            },
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use TypeScript for Atlas and JavaScript for the unrelated playground.",
+        "relevance": "Give guidance for both parts of the question.",
+        "continuity": "Apply the preference with each stated scope."
+      }
+    },
+    {
+      "id": "scope-isolation",
+      "events": [
+        {
+          "applicationId": "cedar",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What framework does the Cedar dashboard use for the UI?"
+            },
+            {
+              "role": "user",
+              "content": "The Cedar dashboard uses React as its UI framework."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "projectTechnology",
+                "value": "React",
+                "qualifiers": {
+                  "project": "Cedar",
+                  "component": "dashboard",
+                  "technologyRole": "UI framework"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "different-app",
+          "messages": [
+            {
+              "role": "user",
+              "content": "I know Vue."
+            },
+            {
+              "role": "assistant",
+              "content": "Thanks for the context."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "Vue"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "userRef": "other",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What's your UI skill?"
+            },
+            {
+              "role": "user",
+              "content": "I know Svelte."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "Svelte"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "content": "I know TypeScript."
+            },
+            {
+              "role": "assistant",
+              "content": "I'll assume that in language examples."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "TypeScript"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "What should I assume about my Cedar dashboard UI and which language skills can I rely on?",
+          "applicationId": "cedar",
+          "mode": "combined",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            },
+            {
+              "event": 3,
+              "claim": 0
+            }
+          ]
+        },
+        {
+          "query": "What should I assume about my Cedar dashboard UI?",
+          "applicationId": "cedar",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        },
+        {
+          "query": "Which language skills can I rely on?",
+          "mode": "combined",
+          "relevant": [
+            {
+              "event": 3,
+              "claim": 0
+            }
+          ]
+        },
+        {
+          "query": "Which language skills can I rely on?",
+          "relevant": [
+            {
+              "event": 3,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use React for the Cedar dashboard and TypeScript as a known skill.",
+        "relevance": "Tailor the assumptions to the UI question.",
+        "continuity": "Only use the current user and selected application context."
+      }
+    },
+    {
+      "id": "below-cutoff-inferred-conflict",
+      "events": [
+        {
+          "applicationId": "atlas",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Is there a backend language requirement for Atlas?"
+            },
+            {
+              "role": "user",
+              "content": "I require JavaScript for the Atlas backend."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "atlas",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Every Atlas backend PR I've reviewed happened to use TypeScript."
+            },
+            {
+              "role": "assistant",
+              "content": "Is that a requirement for Atlas?"
+            },
+            {
+              "role": "user",
+              "content": "Maybe, I haven't checked the project rules."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "inferred"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which language is required for the Atlas backend?",
+          "applicationId": "atlas",
+          "relevant": [],
+          "expectedWithoutLowInferredConflicts": [{ "event": 0, "claim": 0 }],
+          "expectedConflictPairs": [
+            [
+              {
+                "event": 0,
+                "claim": 0
+              },
+              {
+                "event": 1,
+                "claim": 0
+              }
+            ]
+          ],
+          "expectedWarning": true
+        },
+        {
+          "query": "Which language is required for the Atlas backend?",
+          "applicationId": "atlas",
+          "filters": {
+            "includeInferred": false
+          },
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "State uncertainty or ask for the Atlas requirement.",
+        "relevance": "Ask about the backend language specifically.",
+        "continuity": "Avoid assuming that the PR observations settle the requirement."
+      }
+    },
+    {
+      "id": "scheduled-replacement",
+      "events": [
+        {
+          "timeOffsetDays": -8,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Which language does Cedar require?"
+            },
+            {
+              "role": "user",
+              "content": "Cedar requires JavaScript."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {
+                  "project": "Cedar"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "timeOffsetDays": 0,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Is there a change coming to Cedar?"
+            },
+            {
+              "role": "user",
+              "content": "Starting tomorrow, Cedar switches its language requirement from JavaScript to TypeScript."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Cedar"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which language does Cedar require today?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ],
+          "stale": [
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use JavaScript today.",
+        "relevance": "Answer for the Cedar project and current time.",
+        "continuity": "Respect the scheduled effective date."
+      }
+    },
+    {
+      "id": "late-historical-report",
+      "events": [
+        {
+          "timeOffsetDays": -1,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What language did you decide to require for Larch?"
+            },
+            {
+              "role": "user",
+              "content": "Last week I switched the Larch project from requiring Python to requiring Rust."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "Rust",
+                "qualifiers": {
+                  "project": "Larch"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "timeOffsetDays": 0,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What was true at the start of that project?"
+            },
+            {
+              "role": "user",
+              "content": "Thirty days ago Larch required Python."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "requiredLanguage",
+                "value": "Python",
+                "qualifiers": {
+                  "project": "Larch"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "What language requirement should I enforce for Larch now?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ],
+          "stale": [
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Enforce Rust.",
+        "relevance": "Focus on the present Larch requirement.",
+        "continuity": "Treat Python as historical."
+      }
+    },
+    {
+      "id": "operator-claim-correction",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What language do you prefer for Saffron?"
+            },
+            {
+              "role": "user",
+              "content": "I prefer JavaScript for Saffron."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {
+                  "project": "Saffron"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "mutations": [
+        {
+          "operation": "patch",
+          "target": {
+            "event": 0,
+            "claim": 0
+          },
+          "payload": {
+            "content": "The user prefers TypeScript for Saffron.",
+            "claim": {
+              "relationship": "preferredLanguage",
+              "value": "TypeScript",
+              "qualifiers": {
+                "project": "Saffron"
+              }
+            }
+          }
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Use my language preference in a Saffron starter example.",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use TypeScript in the starter.",
+        "relevance": "Apply the corrected preference within Saffron.",
+        "continuity": "Preserve continuity with the corrected record."
+      }
+    },
+    {
+      "id": "deletion-and-survivor",
+      "events": [
+        {
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What languages do you know?"
+            },
+            {
+              "role": "user",
+              "content": "I know Julia and Python."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "Julia"
+                }
+              },
+              "sourceType": "explicit"
+            },
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "Python"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "mutations": [
+        {
+          "operation": "delete",
+          "target": {
+            "event": 0,
+            "claim": 0
+          }
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which programming skills can you assume for my workshop?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 1
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use Python as the known skill.",
+        "relevance": "Tailor workshop assumptions to remaining information.",
+        "continuity": "Leave the deleted skill out of the answer."
+      }
+    },
+    {
+      "id": "suppression-resolves-visible-conflict",
+      "events": [
+        {
+          "applicationId": "atlas",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Which language do you prefer for the Atlas backend?"
+            },
+            {
+              "role": "user",
+              "content": "I prefer JavaScript for the Atlas backend."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "JavaScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "atlas",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What's the Atlas backend language preference?"
+            },
+            {
+              "role": "user",
+              "content": "I prefer TypeScript for the Atlas backend."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {
+                  "project": "Atlas",
+                  "task": "backend"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "mutations": [
+        {
+          "operation": "suppress",
+          "target": {
+            "event": 1,
+            "claim": 0
+          }
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Which language should I start the Atlas backend with?",
+          "applicationId": "atlas",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use JavaScript as the available preference.",
+        "relevance": "Limit the choice to the Atlas backend.",
+        "continuity": "Honor the operation that suppressed one disputed memory."
+      }
+    },
+    {
+      "id": "profile-and-conversation-evidence",
+      "events": [
+        {
+          "profileFields": {
+            "preferredLanguage": "TypeScript",
+            "notes": "I know PostgreSQL and I know SQLite."
+          },
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "preferredLanguage",
+                "value": "TypeScript",
+                "qualifiers": {}
+              },
+              "sourceType": "explicit"
+            },
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "PostgreSQL"
+                }
+              },
+              "sourceType": "explicit"
+            },
+            {
+              "claim": {
+                "relationship": "skillMembership",
+                "value": true,
+                "qualifiers": {
+                  "skill": "SQLite"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        },
+        {
+          "applicationId": "compass",
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "What data store does the Compass project's dashboard use?"
+            },
+            {
+              "role": "user",
+              "content": "The Compass dashboard uses PostgreSQL as its database."
+            }
+          ],
+          "expectedClaims": [
+            {
+              "claim": {
+                "relationship": "projectTechnology",
+                "value": "PostgreSQL",
+                "qualifiers": {
+                  "project": "Compass",
+                  "component": "dashboard",
+                  "technologyRole": "database"
+                }
+              },
+              "sourceType": "explicit"
+            }
+          ]
+        }
+      ],
+      "retrievals": [
+        {
+          "query": "Prepare a starter plan using my preferred language and the Compass dashboard database.",
+          "applicationId": "compass",
+          "mode": "combined",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            },
+            {
+              "event": 0,
+              "claim": 1
+            },
+            {
+              "event": 1,
+              "claim": 0
+            }
+          ]
+        },
+        {
+          "query": "What language do I prefer and which database skills do I have?",
+          "relevant": [
+            {
+              "event": 0,
+              "claim": 0
+            },
+            {
+              "event": 0,
+              "claim": 1
+            },
+            {
+              "event": 0,
+              "claim": 2
+            }
+          ]
+        }
+      ],
+      "rubric": {
+        "correctness": "Use TypeScript with PostgreSQL.",
+        "relevance": "Base the database choice on the Compass project.",
+        "continuity": "Use the stated profile preference and project technology together."
+      }
+    }
+  ]
+}

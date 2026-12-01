@@ -1,0 +1,5 @@
+.env
+.benchmark-results/
+node_modules/
+coverage/
+.DS_Store
