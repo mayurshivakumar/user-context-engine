@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Ingest a memory event",
+    "locale": "en",
+    "output": "docs/assets/events.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mayurshivakumar/user-context-engine",
+      "revision": "0b3bdf57fcc1a78c0178b1bbb844bcf92648bb40"
+    }
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "external",
+      "label": "Client app",
+      "sources": [
+        { "path": "examples/integration.js", "line": 43, "end_line": 53, "label": "Submit a conversation event" },
+        { "path": "src/routes.js", "line": 188, "end_line": 203, "label": "Accepted event inputs" }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Context engine",
+      "sublabel": "Hapi REST API",
+      "sources": [
+        { "path": "src/server.js", "line": 134, "end_line": 149, "label": "Capture receipt time and purge epoch" },
+        { "path": "src/ingestion.js", "line": 114, "end_line": 179, "label": "Replay, extract, and reconcile" },
+        { "path": "src/ingestion.js", "line": 46, "end_line": 89, "label": "Merge evidence or create a memory" }
+      ]
+    },
+    {
+      "id": "openai",
+      "type": "cloud",
+      "label": "OpenAI",
+      "sublabel": "Responses and Embeddings",
+      "sources": [
+        { "path": "src/provider.js", "line": 132, "end_line": 166, "label": "Parse structured model output" },
+        { "path": "src/provider.js", "line": 186, "end_line": 226, "label": "Extract claims and embed text" }
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "pgvector",
+      "sources": [
+        { "path": "src/store.js", "line": 184, "end_line": 212, "label": "Store keyed receipts and event metadata" },
+        { "path": "src/store.js", "line": 318, "end_line": 351, "label": "Open a snapshot or user transaction" },
+        { "path": "src/migrations/001-initial-schema.js", "line": 25, "end_line": 104, "label": "Memory, evidence, and vector storage" }
+      ]
+    }
+  ],
+  "segments": [
+    { "from": 145, "to": 331, "label": "Preflight and replay" },
+    { "from": 351, "to": 595, "label": "New event" },
+    { "from": 615, "to": 803, "label": "Commit and respond" }
+  ],
+  "messages": [
+    { "id": "send-event", "from": "app", "to": "engine", "y": 176, "label": "POST /v1/events", "variant": "emphasis", "note": "Send messages or profileFields. Idempotency-Key is optional." },
+    { "id": "preflight", "from": "engine", "to": "postgres", "y": 229, "label": "Read purge generation and keyed receipt" },
+    { "id": "preflight-state", "from": "postgres", "to": "engine", "y": 258, "label": "Generation and optional receipt", "variant": "return" },
+    { "id": "replay", "from": "engine", "to": "app", "y": 290, "label": "Existing key: replay or 409", "variant": "return", "note": "A matching retry replays IDs. Changed input or a purge can return 409." },
+    { "id": "call-extraction", "from": "engine", "to": "openai", "y": 380, "label": "Extract structured claims", "variant": "emphasis" },
+    { "id": "claim-candidates", "from": "openai", "to": "engine", "y": 410, "label": "Claim candidates", "variant": "return", "note": "Validate the source citations and effective dates." },
+    { "id": "embed-claims", "from": "engine", "to": "openai", "y": 478, "label": "Embed claim text if any" },
+    { "id": "claim-vectors", "from": "openai", "to": "engine", "y": 509, "label": "Memory vectors", "variant": "return", "note": "An empty extraction skips embeddings and still records the event." },
+    { "id": "reconcile-commit", "from": "engine", "to": "postgres", "y": 646, "label": "Recheck and reconcile in one transaction", "variant": "emphasis", "note": "Fence purges and concurrent retries. Reconcile periods within the exact scope." },
+    { "id": "committed", "from": "postgres", "to": "engine", "y": 709, "label": "Commit event metadata, memory data and receipt", "variant": "return" },
+    { "id": "receipt", "from": "engine", "to": "app", "y": 740, "label": "201 Created", "variant": "return", "note": "Return eventId, memoryIds and current profileFields for message events." }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "An event receipt",
+      "items": [
+        "A matching keyed replay returns the original IDs without calling OpenAI. Message events derive profileFields from the current eligible memories referenced by those IDs.",
+        "A successful event can return an empty memoryIds array."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "One write transaction",
+      "items": [
+        "OpenAI calls finish before the per-user write transaction. A purge can invalidate an in-flight ingestion before any data is written.",
+        "The engine retains event metadata and supporting evidence. It holds raw input in request memory and discards it when ingestion ends."
+      ]
+    }
+  ]
+}

@@ -2,6 +2,57 @@
 
 User Context Engine extracts and stores user memories with source evidence, then retrieves relevant context for an integrating application. The application owns the final model call. The local P0 implements the REST contract and retrieval rules in the [PRD](user_context_engine_prd.md).
 
+[Architecture and request journeys](https://mayurshivakumar.github.io/user-context-engine/)
+
+## Quickstart
+
+From the repository root, start Docker with Compose available and select Node.js 24. With nvm, run `nvm install` to install the version in `.nvmrc`, or `nvm use` if you already have it.
+
+```sh
+npm ci --registry=https://registry.npmjs.org
+test -f .env || cp .env.example .env
+docker compose up -d --wait
+npm run db:migrate
+npm start
+```
+
+Hapi runs on the laptop and PostgreSQL with pgvector runs in Docker. Both bind to `127.0.0.1`. The API trusts local callers with access to all user and application scopes.
+
+Once Hapi logs its `listening` event, try the nine API operations in [Swagger UI](http://127.0.0.1:3000/) or inspect the [OpenAPI JSON](http://127.0.0.1:3000/swagger.json).
+
+### Verify without an OpenAI key
+
+Leave `OPENAI_API_KEY` blank and send a retrieval request from a second terminal.
+
+```sh
+curl -fsS -i http://127.0.0.1:3000/v1/context/retrieve \
+  -H 'Content-Type: application/json' \
+  --data '{"userId":"quickstart-demo","query":"Atlas backend"}'
+```
+
+Expect `200 OK`, an `X-Request-Id` header, and this body for a fresh demo user.
+
+```json
+{
+  "context": [],
+  "warnings": [{ "code": "SEMANTIC_SEARCH_UNAVAILABLE" }]
+}
+```
+
+### Run the live example
+
+Set `OPENAI_API_KEY` in `.env`, check that your account can access the configured models, and restart Hapi. Run the sample in a second terminal.
+
+```sh
+npm run smoke:openai
+```
+
+The sample submits synthetic Atlas conversation turns, retrieves context, and passes it to a separate OpenAI answer call. It prints the event receipt, context package, and answer. [Integration example](examples/integration.js)
+
+### Stop the service
+
+Press Ctrl+C in the Hapi terminal, then run `docker compose stop`. Compose keeps the database in a named volume for the next run.
+
 ## How it works
 
 ```mermaid
@@ -24,35 +75,21 @@ sequenceDiagram
 
 Follow a project preference from one conversation to a later answer, then see how to correct or remove it. [Atlas walkthrough](docs/visual-guide.md)
 
-## Quickstart
+## Configuration and upgrades
 
-Run these commands with Docker running locally and Node.js 24 selected. PostgreSQL runs in Docker. Hapi runs directly on the laptop.
-
-```sh
-nvm use
-npm ci --registry=https://registry.npmjs.org
-cp .env.example .env  # First run only
-docker compose pull
-docker compose up -d --wait
-npm run db:migrate
-npm start
-```
-
-Open [Swagger UI](http://127.0.0.1:3000/) to see examples and try the nine P0 operations. The [OpenAPI document](http://127.0.0.1:3000/swagger.json) is available as JSON. Both Hapi and PostgreSQL bind to loopback. The local API trusts its callers with access to every user and application scope.
-
-`DATABASE_URL` in `.env` points to the Compose database. `npm run db:migrate` applies pending migrations, including `CREATE EXTENSION vector` on first run. Compose uses a named volume to retain data across restarts. Stop the database with `docker compose stop`.
+`DATABASE_URL` in `.env` points to the Compose database. `npm run db:migrate` applies pending migrations, including `CREATE EXTENSION vector` on first run. If you change `PORT`, use the new port in the quickstart URLs.
 
 When upgrading from schema version 1, stop any Hapi processes using the database, run `npm run db:migrate`, and start Hapi with the updated code. Version 2 initializes the purge epoch from existing generations.
 
 Hapi requires `MODEL_PROVIDER=openai`, `OPENAI_TEXT_MODEL`, and `OPENAI_EMBEDDING_MODEL`. A new `.env` copied from `.env.example` includes these settings. In an existing `.env`, add the provider setting, rename `OPENAI_EXTRACTION_MODEL` to `OPENAI_TEXT_MODEL` if present, and fill any missing model values from `.env.example`. Restart Hapi after changing `.env`.
 
-Set `OPENAI_API_KEY` in `.env` for live model calls. With a blank key, Swagger and memory inspection are available, model-dependent writes return `503 OPENAI_NOT_CONFIGURED`, and retrieval falls back to structured search with `SEMANTIC_SEARCH_UNAVAILABLE`.
+With a blank OpenAI key, Swagger and memory inspection are available, model-dependent writes return `503 OPENAI_NOT_CONFIGURED`, and retrieval falls back to structured search with `SEMANTIC_SEARCH_UNAVAILABLE`.
 
 Memory extraction, sample answers, benchmark answers, and grading all use `OPENAI_TEXT_MODEL` with strict Structured Outputs and `store: false` on the OpenAI Responses API. Leave `OPENAI_REASONING_EFFORT` blank to use OpenAI’s default for the model. A configured effort applies to all of these calls. Choose a model that supports Structured Outputs and any effort you set. Choose an `OPENAI_EMBEDDING_MODEL` that supports 1,536 dimensions. OpenAI applies separate data retention controls to what it receives. [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
 
 ## Debug in VS Code
 
-Start the database and apply migrations, then select **User Context Engine (nodemon)** in Run and Debug to restart Hapi when files in `src/` change. Select **User Context Engine** for a single launch. Both profiles use Node.js 24 on your `PATH` and load `.env` from the workspace. Stop any existing Hapi process on the same port before launching.
+Start the database and apply migrations, then select **User Context Engine (nodemon)** in Run and Debug. The profile uses Node.js 24 on your `PATH`, loads `.env` from the workspace, and restarts Hapi when files in `src/` change. Stop any existing Hapi process on the same port before launching.
 
 Run `npm run dev` to use nodemon from a terminal.
 
@@ -80,13 +117,18 @@ npm run benchmark:check
 
 The tests run with real PostgreSQL and pgvector and deterministic model fixtures. They create and drop temporary databases using the local Compose role. Set `TEST_DATABASE_URL` to use a separate PostgreSQL connection with those permissions. An unset or blank override uses `DATABASE_URL`. The provider adapter tests use a loopback HTTP server to verify the strict schemas and error handling. These checks run with a blank key.
 
-After setting `OPENAI_API_KEY`, run the smoke test while Hapi is listening. It submits synthetic conversation turns, retrieves context, and sends the context to a separate OpenAI model call with a strict answer schema. The sample prints the event, context package, and answer string.
+Set `OPENAI_API_KEY` in `.env` to run the live benchmark.
 
 ```sh
-npm run smoke:openai
 npm run benchmark
 ```
 
 The live benchmark runs its own loopback Hapi instance and a temporary database. It uses the [20 versioned synthetic scenarios](benchmark/scenarios.v3.json), compares extraction with all turns and user turns alone, and grades blinded answer pairs for correctness, relevance, and continuity. The grading schema requires an integer from 1 to 5 for each dimension. The JSON report in `.benchmark-results/` records model, prompt, and metric versions, scores, answer text, and the PRD metrics. Its reasoning effort fields are `null` when OpenAI supplies the default.
 
 Extraction scoring uses decoded model claims, with separate counts for repeated and unsupported claims and separate reporting for validation and embedding failures. Confirmed-claim recall matches the claim and qualifiers independently of source type. Precision@5 measures relevant results among up to five returned slots and counts an empty result as a miss when the query expects relevant memories. Conflict loss uses the actual eligible set after conflict and confidence checks, before ranking and limits.
+
+## Publish the documentation
+
+In the GitHub repository, go to **Settings → Pages**, choose **Deploy from a branch**, then select `main` and `/docs`. The project site is served at [mayurshivakumar.github.io/user-context-engine](https://mayurshivakumar.github.io/user-context-engine/). [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+Editable diagram specifications live in [docs/assets/archify](docs/assets/archify). The site uses the adjacent Archify HTML viewers and PNG exports.

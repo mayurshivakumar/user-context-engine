@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Retrieve relevant context",
+    "locale": "en",
+    "output": "docs/assets/retrieval.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mayurshivakumar/user-context-engine",
+      "revision": "0b3bdf57fcc1a78c0178b1bbb844bcf92648bb40"
+    }
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "external",
+      "label": "Client app",
+      "sources": [
+        { "path": "examples/integration.js", "line": 43, "end_line": 59, "label": "Retrieve context and generate an answer" }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Context engine",
+      "sublabel": "Hapi REST API",
+      "sources": [
+        { "path": "src/routes.js", "line": 225, "end_line": 256, "label": "Retrieval request and response schemas" },
+        { "path": "src/retrieval.js", "line": 57, "end_line": 107, "label": "Expand matches and resolve eligibility" },
+        { "path": "src/retrieval.js", "line": 118, "end_line": 185, "label": "Run retrieval and rank the response" }
+      ]
+    },
+    {
+      "id": "openai",
+      "type": "cloud",
+      "label": "OpenAI",
+      "sublabel": "Embeddings API",
+      "sources": [
+        { "path": "src/provider.js", "line": 208, "end_line": 226, "label": "Request and validate embeddings" }
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "pgvector",
+      "sources": [
+        { "path": "src/store.js", "line": 41, "end_line": 50, "label": "Exact and combined scope predicates" },
+        { "path": "src/store.js", "line": 142, "end_line": 169, "label": "Read memories, conflicts, and similarity" },
+        { "path": "src/store.js", "line": 330, "end_line": 336, "label": "Read-only database snapshot" }
+      ]
+    }
+  ],
+  "segments": [
+    { "from": 145, "to": 340, "label": "Scope and query embedding" },
+    { "from": 360, "to": 646, "label": "Match, filter, and rank" }
+  ],
+  "messages": [
+    { "id": "query", "from": "app", "to": "engine", "y": 176, "label": "POST /v1/context/retrieve", "variant": "emphasis", "note": "Default exact scope. Combined adds the same user's user-level scope when an app is supplied." },
+    { "id": "embed-query", "from": "engine", "to": "openai", "y": 251, "label": "Embed search query" },
+    { "id": "embedding-result", "from": "openai", "to": "engine", "y": 281, "label": "Query vector or failure", "variant": "return", "note": "On failure, continue with structured matches and add SEMANTIC_SEARCH_UNAVAILABLE." },
+    { "id": "read-scope", "from": "engine", "to": "postgres", "y": 393, "label": "Read selected scopes in one snapshot", "variant": "emphasis", "note": "Read memories and stored conflicts. Search vectors only if an embedding is available." },
+    { "id": "scope-results", "from": "postgres", "to": "engine", "y": 456, "label": "Memory records, conflicts, and vector matches", "variant": "return", "note": "Expand structured and vector matches with comparables. Filter by validity, visibility, category and inference." },
+    { "id": "response", "from": "engine", "to": "app", "y": 550, "label": "200 OK: context and warnings", "variant": "return", "note": "Check conflicts and confidence before ranking and applying maxMemories." }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "When memories disagree",
+      "items": [
+        "Expansion finds comparable claims and both sides of stored conflicts. Combined mode also checks direct contradictions across the two scopes.",
+        "The engine excludes both sides by default. It emits UNRESOLVED_MEMORY_CONFLICT if either side meets the confidence cutoff, including when includeConflicts is true."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "What the application receives",
+      "items": [
+        "The engine ranks by relevance, freshness, confidence, evidence authority, and importance before applying maxMemories.",
+        "The client can pass the returned memory content to its answer model. It can use the memory IDs to inspect evidence separately."
+      ]
+    }
+  ]
+}

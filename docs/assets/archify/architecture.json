@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "User Context Engine architecture",
+    "output": "architecture.html",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mayurshivakumar/user-context-engine",
+      "revision": "0b3bdf57fcc1a78c0178b1bbb844bcf92648bb40"
+    }
+  },
+  "components": [
+    {
+      "id": "application",
+      "type": "frontend",
+      "label": "Integrating application",
+      "sublabel": "Owns the user interaction",
+      "pos": [40, 64],
+      "size": [178, 66],
+      "sources": [
+        { "path": "examples/integration.js", "line": 43, "end_line": 59, "label": "Application request cycle" }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Hapi REST API",
+      "sublabel": "Node.js · 127.0.0.1:3000",
+      "pos": [410, 64],
+      "size": [166, 66],
+      "sources": [
+        { "path": "src/server.js", "line": 134, "end_line": 149, "label": "Loopback listener" },
+        { "path": "src/server.js", "line": 190, "end_line": 203, "label": "Ingestion, retrieval and controls" },
+        { "path": "src/index.js", "line": 7, "end_line": 23, "label": "Store and provider wiring" }
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "PostgreSQL + pgvector",
+      "sublabel": "Compose · 127.0.0.1:5432",
+      "pos": [790, 64],
+      "size": [180, 66],
+      "sources": [
+        { "path": "compose.yaml", "line": 1, "end_line": 18, "label": "Local database and volume" },
+        { "path": "src/migrations/001-initial-schema.js", "line": 14, "end_line": 61, "label": "Events, memories and claim evidence" },
+        { "path": "src/migrations/001-initial-schema.js", "line": 89, "end_line": 92, "label": "Memory embeddings" }
+      ]
+    },
+    {
+      "id": "answer-model",
+      "type": "external",
+      "label": "Application answer model",
+      "sublabel": "OpenAI in the Atlas sample",
+      "pos": [35, 270],
+      "size": [188, 66],
+      "sources": [
+        { "path": "examples/integration.js", "line": 11, "end_line": 22, "label": "Build and send the answer prompt" },
+        { "path": "examples/integration.js", "line": 62, "end_line": 72, "label": "Sample configures its own writer" }
+      ]
+    },
+    {
+      "id": "openai",
+      "type": "cloud",
+      "label": "OpenAI API",
+      "sublabel": "Responses and embeddings",
+      "pos": [410, 270],
+      "size": [166, 66],
+      "sources": [
+        { "path": "src/provider.js", "line": 132, "end_line": 146, "label": "Structured Responses request" },
+        { "path": "src/provider.js", "line": 186, "end_line": 214, "label": "Claim extraction and vector requests" },
+        { "path": "src/retrieval.js", "line": 136, "end_line": 159, "label": "Query embedding and fallback" }
+      ]
+    }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Local engine", "wraps": ["engine", "postgres"] }
+  ],
+  "connections": [
+    { "id": "request", "from": "application", "to": "engine", "label": "Events and retrieval", "variant": "emphasis" },
+    { "id": "response", "from": "engine", "to": "application", "label": "Receipts and context" },
+    { "id": "storage", "from": "engine", "to": "postgres", "label": "Read and write memory" },
+    { "id": "model-calls", "from": "engine", "to": "openai", "label": "Extract or embed" },
+    { "id": "answer-call", "from": "application", "to": "answer-model", "label": "Prompt with context" }
+  ]
+}

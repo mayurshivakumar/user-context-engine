@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User Context Engine | Architecture and API journeys</title>
+  <meta name="description" content="See how the User Context Engine captures evidence-backed memory, retrieves context for AI applications, and runs locally.">
+  <link rel="canonical" href="https://mayurshivakumar.github.io/user-context-engine/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="User Context Engine">
+  <meta property="og:description" content="Architecture, API request journeys, and local setup for an evidence-backed memory service.">
+  <meta property="og:url" content="https://mayurshivakumar.github.io/user-context-engine/">
+  <meta property="og:image" content="https://mayurshivakumar.github.io/user-context-engine/assets/og-preview.webp">
+  <meta property="og:image:type" content="image/webp">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="User Context Engine. An application calls the Hapi API, which connects to PostgreSQL with pgvector and OpenAI.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./index.html">User Context Engine</a>
+      <nav aria-label="Page sections">
+        <a href="#architecture">Architecture</a>
+        <a href="#request-journeys">Request journeys</a>
+        <a href="#memory-controls">Memory controls</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#references">References</a>
+      </nav>
+      <a class="repo-link" href="https://github.com/mayurshivakumar/user-context-engine">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main id="main" class="container" tabindex="-1">
+    <section class="hero" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Memory and retrieval for AI applications</h1>
+        <p class="lede">Capture user preferences and facts with evidence, then retrieve relevant memories for a later prompt. The application uses that context to generate its own answer.</p>
+        <div class="actions">
+          <a class="button" href="#quickstart">Run it locally</a>
+          <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/visual-guide.md">Follow the Atlas walkthrough <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+
+      <dl class="api-overview">
+        <div>
+          <dt>Capture</dt>
+          <dd><a href="#events"><code>POST /v1/events</code></a></dd>
+          <dd>Turn conversation or profile input into scoped memories.</dd>
+        </div>
+        <div>
+          <dt>Retrieve</dt>
+          <dd><a href="#retrieval"><code>POST /v1/context/retrieve</code></a></dd>
+          <dd>Get ranked context and warnings for a new question.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section id="architecture" aria-labelledby="architecture-title">
+      <div class="section-heading">
+        <h2 id="architecture-title">Architecture</h2>
+        <p>The local Node.js service exposes a Hapi REST API. PostgreSQL with pgvector runs in Docker and stores claims, source evidence, and embeddings. OpenAI provides structured claim extraction and embeddings for memories and queries.</p>
+      </div>
+
+      <figure class="diagram">
+        <div class="diagram-scroll" tabindex="0" role="region" aria-label="System architecture diagram">
+          <img src="assets/architecture.png" width="4576" height="2232" alt="The application and Hapi exchange requests and responses. Hapi reads and writes PostgreSQL and calls OpenAI for extraction and embeddings. The application calls its own answer model.">
+        </div>
+        <figcaption>
+          <span>The local API trusts callers across all user and application scopes.</span>
+          <a href="assets/architecture.html">Explore the architecture <span aria-hidden="true">↗</span></a>
+        </figcaption>
+      </figure>
+
+      <p class="links"><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/user_context_engine_prd.md#10-technical-architecture">Technical architecture in the PRD</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/src/index.js">Service entry point</a></p>
+    </section>
+
+    <section id="request-journeys" aria-labelledby="journeys-title">
+      <div class="section-heading">
+        <h2 id="journeys-title">Request journeys</h2>
+        <p>In the Atlas sample, a user confirms a TypeScript preference and says they use PostgreSQL. A later request retrieves those facts for a backend recommendation.</p>
+      </div>
+
+      <article id="events" class="journey" aria-labelledby="events-title">
+        <div class="journey-heading">
+          <div>
+            <h3 id="events-title">Capture an event</h3>
+            <p class="endpoint"><code>POST /v1/events</code></p>
+            <p>The application sends either <code>messages</code> or <code>profileFields</code>. The engine validates evidence and dates, embeds accepted claims when present, and reconciles memories in the exact scope before it commits.</p>
+          </div>
+          <dl class="request-facts">
+            <div>
+              <dt>Scope</dt>
+              <dd><code>userId</code> with optional <code>applicationId</code></dd>
+            </div>
+            <div>
+              <dt>Receipt</dt>
+              <dd><code>201</code> with <code>eventId</code>, <code>memoryIds</code>, and current eligible <code>profileFields</code> for message events</dd>
+            </div>
+          </dl>
+        </div>
+
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" role="region" aria-label="Event ingestion sequence">
+            <img src="assets/events.png" width="3072" height="3165" loading="lazy" alt="The engine checks for a matching receipt, calls OpenAI for fresh requests, and validates claims before a transaction that rechecks replay and purge state and commits the event.">
+          </div>
+          <figcaption>
+            <span>A matching <code>Idempotency-Key</code> replays the committed IDs. Reusing the key with different input returns <code>409</code>.</span>
+            <a href="assets/events.html">Explore event ingestion <span aria-hidden="true">↗</span></a>
+          </figcaption>
+        </figure>
+
+        <p class="links"><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/src/ingestion.js">Ingestion source</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0004-preserve-ingestion-replays-after-memory-deletion.md">Replay after deletion</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0007-return-current-profile-fields-with-ingestion-receipts.md">Profile fields in receipts</a></p>
+      </article>
+
+      <article id="retrieval" class="journey" aria-labelledby="retrieval-title">
+        <div class="journey-heading">
+          <div>
+            <h3 id="retrieval-title">Retrieve context for a question</h3>
+            <p class="endpoint"><code>POST /v1/context/retrieve</code></p>
+            <p>The engine searches the selected scopes and expands candidates to find related claims and conflicts. It checks validity, suppression, requested filters, conflicts, and confidence before ranking and applying limits.</p>
+          </div>
+          <dl class="request-facts">
+            <div>
+              <dt>Scope</dt>
+              <dd><code>exact</code> by default. With <code>applicationId</code>, <code>combined</code> also searches that user’s user-level scope.</dd>
+            </div>
+            <div>
+              <dt>Response</dt>
+              <dd><code>200</code> with ranked <code>context</code> and <code>warnings</code></dd>
+            </div>
+          </dl>
+        </div>
+
+        <figure class="diagram">
+          <div class="diagram-scroll" tabindex="0" role="region" aria-label="Context retrieval sequence">
+            <img src="assets/retrieval.png" width="4096" height="3592" loading="lazy" alt="The engine obtains a query embedding when available, searches PostgreSQL, expands candidates, evaluates eligibility and conflicts, and returns ranked context and warnings to the application.">
+          </div>
+          <figcaption>
+            <span>If query embedding fails, retrieval uses structured search and adds <code>SEMANTIC_SEARCH_UNAVAILABLE</code>.</span>
+            <a href="assets/retrieval.html">Explore context retrieval <span aria-hidden="true">↗</span></a>
+          </figcaption>
+        </figure>
+
+        <p>Retrieval withholds both sides of an unresolved conflict by default. It emits <code>UNRESOLVED_MEMORY_CONFLICT</code> if either side meets the confidence cutoff, even when <code>filters.includeConflicts</code> lifts the exclusion.</p>
+        <p class="links"><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/src/retrieval.js">Retrieval source</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0001-compare-structured-memory-claims.md">Claim comparison</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0003-expand-retrieval-candidates-for-conflicts.md">Conflict candidate expansion</a></p>
+      </article>
+    </section>
+
+    <section id="memory-controls" aria-labelledby="controls-title">
+      <div class="section-heading">
+        <h2 id="controls-title">Inspect, correct, or forget memory</h2>
+        <p>Use a returned <code>memoryId</code> to inspect a claim’s evidence, validity, and prior versions. Correct a mistaken date with a patch, or ingest a stated change and let it take effect on the date the user gave.</p>
+      </div>
+
+      <figure class="diagram">
+        <div class="diagram-scroll" tabindex="0" role="region" aria-label="Memory controls workflow">
+          <img src="assets/memory-controls.png" width="3576" height="2728" loading="lazy" alt="An operator inspects memory, corrects validity, records an effective-dated change, keeps a record out of retrieval, deletes it, or purges the user across scopes.">
+        </div>
+        <figcaption>
+          <span>Suppression and archival preserve the record for inspection. Deletion removes it. User-wide purge also fences earlier in-flight ingestion.</span>
+          <a href="assets/memory-controls.html">Explore memory controls <span aria-hidden="true">↗</span></a>
+        </figcaption>
+      </figure>
+
+      <p class="links"><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0005-preserve-claim-evidence-on-validity-corrections.md">Evidence on correction</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0006-reconcile-memory-periods-by-effective-time.md">Effective-time reconciliation</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0002-prevent-in-flight-writes-after-a-user-purge.md">Purge concurrency</a></p>
+    </section>
+
+    <section id="quickstart" aria-labelledby="quickstart-title">
+      <div class="section-heading">
+        <h2 id="quickstart-title">Run it locally</h2>
+        <p>In a local checkout, select Node.js 24 and start Docker with Compose available.</p>
+      </div>
+      <div class="setup-grid">
+        <pre tabindex="0" aria-label="Local setup commands"><code>npm ci --registry=https://registry.npmjs.org
+test -f .env || cp .env.example .env
+docker compose up -d --wait
+npm run db:migrate
+npm start</code></pre>
+        <div>
+          <p>Open Swagger at <code>http://127.0.0.1:3000/</code> once Hapi is listening. With a blank OpenAI key, you can inspect memories and try structured retrieval.</p>
+          <p>For the full Atlas flow, set <code>OPENAI_API_KEY</code> in <code>.env</code>, restart Hapi, and run <code>npm run smoke:openai</code> in a second terminal.</p>
+          <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/README.md#quickstart">README quickstart and verification <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section id="references" class="references" aria-labelledby="references-title">
+      <div class="section-heading">
+        <h2 id="references-title">References</h2>
+      </div>
+      <ul class="reference-grid">
+        <li><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/user_context_engine_prd.md#9-rest-api">REST API contract</a><span>Routes, payloads, receipts, and errors</span></li>
+        <li><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/user_context_engine_prd.md#appendix-b-retrieval-contract">Retrieval contract</a><span>Candidate selection, eligibility, warnings, and ranking</span></li>
+        <li><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/CONTEXT.md#language">Domain glossary</a><span>Scopes, claims, source evidence, and memory lifecycle</span></li>
+        <li><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/examples/integration.js">Atlas integration</a><span>Example code from a conversation turn to a model answer</span></li>
+        <li><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/user-context-engine.postman_collection.json">Postman collection</a><span>Example requests for a local instance</span></li>
+        <li><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/README.md#tests-and-evaluation">Tests and evaluation</a><span>Deterministic tests and the synthetic benchmark</span></li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

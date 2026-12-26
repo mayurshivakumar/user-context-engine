@@ -1,0 +1,208 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Inspect, correct, or forget memory",
+    "locale": "en",
+    "output": "docs/assets/memory-controls.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mayurshivakumar/user-context-engine",
+      "revision": "0b3bdf57fcc1a78c0178b1bbb844bcf92648bb40"
+    },
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Engine control"
+        },
+        "database": {
+          "label": "Data removal"
+        },
+        "external": {
+          "label": "Operator action"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "claims",
+      "label": "Claim and validity"
+    },
+    {
+      "id": "visibility",
+      "label": "Inspection and visibility"
+    },
+    {
+      "id": "removal",
+      "label": "Data removal"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "correct",
+      "lane": "claims",
+      "col": 3,
+      "type": "backend",
+      "label": "Correct or replace",
+      "sublabel": "Version or effective switch",
+      "sources": [
+        {
+          "path": "src/mutations.js",
+          "line": 55,
+          "end_line": 71,
+          "label": "Correct a memory and increment its version"
+        },
+        {
+          "path": "src/mutations.js",
+          "line": 106,
+          "end_line": 137,
+          "label": "Preserve evidence on date-only correction"
+        },
+        {
+          "path": "docs/adr/0006-reconcile-memory-periods-by-effective-time.md",
+          "line": 3,
+          "label": "Project memory replacement periods"
+        }
+      ]
+    },
+    {
+      "id": "inspect",
+      "lane": "visibility",
+      "col": 0,
+      "type": "external",
+      "label": "Inspect a memory",
+      "sublabel": "Claim, evidence, history",
+      "sources": [
+        {
+          "path": "src/routes.js",
+          "line": 343,
+          "end_line": 351,
+          "label": "GET a memory by ID"
+        },
+        {
+          "path": "src/store.js",
+          "line": 127,
+          "end_line": 139,
+          "label": "Read evidence and versions"
+        }
+      ]
+    },
+    {
+      "id": "intent",
+      "lane": "visibility",
+      "col": 1,
+      "type": "external",
+      "icon": "decision",
+      "label": "Choose a control",
+      "sources": [
+        {
+          "path": "docs/visual-guide.md",
+          "line": 49,
+          "end_line": 72,
+          "label": "Choose a correction or a control"
+        }
+      ]
+    },
+    {
+      "id": "exclude",
+      "lane": "visibility",
+      "col": 3,
+      "type": "backend",
+      "label": "Suppress or archive",
+      "sublabel": "Exclude from future context",
+      "sources": [
+        {
+          "path": "src/mutations.js",
+          "line": 24,
+          "end_line": 32,
+          "label": "Archive and retain the memory"
+        },
+        {
+          "path": "src/mutations.js",
+          "line": 209,
+          "end_line": 215,
+          "label": "Set a stable suppression time"
+        },
+        {
+          "path": "src/retrieval.js",
+          "line": 72,
+          "end_line": 79,
+          "label": "Exclude inactive and suppressed memories"
+        }
+      ]
+    },
+    {
+      "id": "delete",
+      "lane": "removal",
+      "col": 3,
+      "type": "database",
+      "label": "Delete or purge",
+      "sublabel": "One memory or all scopes",
+      "sources": [
+        {
+          "path": "src/routes.js",
+          "line": 383,
+          "end_line": 394,
+          "label": "DELETE a memory by ID"
+        },
+        {
+          "path": "src/routes.js",
+          "line": 332,
+          "end_line": 340,
+          "label": "DELETE all memories for the user"
+        },
+        {
+          "path": "src/store.js",
+          "line": 297,
+          "end_line": 306,
+          "label": "Purge the user and advance the generation"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "inspect-then-choose",
+      "from": "inspect",
+      "to": "intent",
+      "variant": "emphasis"
+    },
+    {
+      "id": "choose-correction",
+      "from": "intent",
+      "to": "correct",
+      "role": "branch"
+    },
+    {
+      "id": "choose-exclusion",
+      "from": "intent",
+      "to": "exclude",
+      "role": "branch"
+    },
+    {
+      "id": "choose-deletion",
+      "from": "intent",
+      "to": "delete",
+      "role": "branch"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Correct a claim or its dates",
+      "items": [
+        "GET /v1/memories/{memoryId} shows the claim, evidence, and versions. PATCH on that route records a correction under the same ID.",
+        "A date-only correction copies the existing claim evidence into the new version. A stated change goes through POST /v1/events and takes effect on its stated date."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Keep history or remove data",
+      "items": [
+        "POST /v1/memories/{memoryId}/suppress hides a memory from context and the profile. PATCH with status archived retires it. Both keep it readable by ID.",
+        "DELETE /v1/memories/{memoryId} removes one memory. DELETE /v1/users/{userId}/memories purges across all scopes and fences earlier in-flight ingestion."
+      ]
+    }
+  ]
+}
