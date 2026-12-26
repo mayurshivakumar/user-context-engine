@@ -22,10 +22,12 @@ test('serves Swagger, memory inspection, and structured retrieval with a blank O
   t.after(() => app.stop())
   await app.initialize()
 
-  assert.equal((await app.inject('/swagger.json')).statusCode, 200)
+  const swagger = await app.inject('/swagger.json')
+  assert.equal(swagger.statusCode, 200)
   const memory = await app.inject(`/v1/memories/${memoryId}`)
   assert.equal(memory.statusCode, 200)
   assert.equal(memory.result.id, memoryId)
+  assert.equal(memory.result.evidence[0].excerpt, 'I prefer JavaScript.')
 
   const rejected = await app.inject({ method: 'POST', url: '/v1/events', payload: h.payload(userTurn('I prefer TypeScript.')) })
   assert.equal(rejected.statusCode, 503)
@@ -33,8 +35,16 @@ test('serves Swagger, memory inspection, and structured retrieval with a blank O
 
   const retrieved = await app.inject({ method: 'POST', url: '/v1/context/retrieve', payload: { ...h.scope, query: 'JavaScript' } })
   assert.equal(retrieved.statusCode, 200)
-  assert.deepEqual(retrieved.result.memoryIds, [memoryId])
-  assert.deepEqual(retrieved.result.warnings, [{ code: 'SEMANTIC_SEARCH_UNAVAILABLE' }])
+  assert.match(retrieved.headers['x-request-id'], /^req_/)
+  assert.deepEqual(retrieved.result, {
+    context: [{
+      memoryId, category: 'preferences', content: 'I prefer JavaScript.', confidence: 0.96, sourceType: 'explicit',
+    }],
+    warnings: [{ code: 'SEMANTIC_SEARCH_UNAVAILABLE' }],
+  })
+  const { ContextPackage, RetrievedMemory } = swagger.result.components.schemas
+  assert.deepEqual(Object.keys(retrieved.result), ContextPackage.required)
+  assert.deepEqual(Object.keys(retrieved.result.context[0]), RetrievedMemory.required)
 })
 
 test('commits event metadata for an empty extraction and avoids embedding', async () => {

@@ -16,6 +16,7 @@ try {
     provider,
     port: config.port,
     minConfidence: config.minConfidence,
+    logResponseBody: config.logResponseBody,
     log,
   })
   await server.start()

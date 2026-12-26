@@ -98,4 +98,4 @@ A reset of the memory data the engine owns for a user across all scopes that pre
 
 **Context package**
 
-The ranked memories selected for a query, their provenance, and any retrieval warnings.
+The ranked memories selected for a query and any retrieval warnings. Each item carries its memory ID, category, content, confidence, and source type.

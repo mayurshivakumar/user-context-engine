@@ -237,16 +237,22 @@ const retrievalPayload = Joi.object({
   userId: 'usr_123', applicationId: 'app_ide_assistant', mode: 'combined', query: 'Help me design the Atlas backend',
 })
 
+const retrievedMemory = Joi.object({
+  memoryId: memoryId.required(),
+  category: category.required(),
+  content: text.required(),
+  confidence: confidence.required(),
+  sourceType: sourceType.required(),
+}).label('RetrievedMemory')
 const contextPackage = Joi.object({
-  status: Joi.string().valid('ok').required(),
-  requestId: requestId.required(),
-  context: Joi.string().allow('').required(),
-  memoryIds: Joi.array().items(memoryId).required(),
-  provenance: Joi.array().items(Joi.object({ memoryId, evidence: Joi.array().items(evidence), validityEvidence })).required(),
+  context: Joi.array().items(retrievedMemory).required(),
   warnings: Joi.array().items(warning).required(),
 }).label('ContextPackage').example({
-  status: 'ok', requestId: 'req_456', context: '', memoryIds: [], provenance: [],
-  warnings: [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }],
+  context: [{
+    memoryId: 'mem_001', category: 'preferences', content: 'Prefers TypeScript for Atlas backend work',
+    confidence: 0.99, sourceType: 'explicit',
+  }],
+  warnings: [],
 })
 
 const correctionFields = ['content', 'claim', 'validFrom', 'validUntil']
@@ -303,7 +309,7 @@ export function createRoutes({ ingest, retrieval, mutations, getMemory }) {
       method: 'POST', path: '/v1/context/retrieve',
       options: {
         ...docs('Retrieval', 'Retrieve relevant context', {
-          200: { description: 'Ranked context, provenance, and warnings.', schema: contextPackage },
+          200: { description: 'Ranked memories and retrieval warnings.', schema: contextPackage },
           ...localPayloadErrors,
         }),
         validate: { payload: retrievalPayload, ...jsonValidation },

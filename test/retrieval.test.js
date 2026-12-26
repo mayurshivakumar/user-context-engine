@@ -6,7 +6,7 @@ import { createIngestion } from '../src/ingestion.js'
 import { createMutations } from '../src/mutations.js'
 import { createRetrieval } from '../src/retrieval.js'
 import { createScratchDatabase } from '../src/scratch-database.js'
-import { testDatabaseUrl } from './db-fixtures.js'
+import { retrievedMemoryIds, testDatabaseUrl } from './db-fixtures.js'
 
 const NOW = '2026-11-29T13:00:00.000Z'
 const WARNING = [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }]
@@ -89,10 +89,11 @@ test('retrieves and inspects memories only from the selected user and scopes', a
   await seed('Another user knows Node.js', { owner: `${userId}-another`, applicationId: 'ide' })
   const query = 'Help me design a Node.js AI service'
 
-  assert.deepEqual((await retrieve(query, { applicationId: 'ide' })).memoryIds, [appProject])
-  assert.deepEqual(new Set((await retrieve(query, { applicationId: 'ide', mode: 'combined' })).memoryIds), new Set([appProject, userSkill]))
+  assert.deepEqual(retrievedMemoryIds(await retrieve(query, { applicationId: 'ide' })), [appProject])
+  const combined = await retrieve(query, { applicationId: 'ide', mode: 'combined' })
+  assert.deepEqual(new Set(retrievedMemoryIds(combined)), new Set([appProject, userSkill]))
   for (const mode of ['exact', 'combined']) {
-    assert.deepEqual((await retrieve(query, { mode })).memoryIds, [userSkill])
+    assert.deepEqual(retrievedMemoryIds(await retrieve(query, { mode })), [userSkill])
   }
   const profile = await retrieval.profile(userId, { applicationId: 'ide', requestId: 'profile-request' })
   assert.equal(profile.requestId, 'profile-request')
@@ -120,10 +121,8 @@ for (const combined of [false, true]) {
     const query = 'Atlas backend migration plan'
     const compare = async (filters, ids, warnings, limit) => {
       const result = await retrieve(query, { ...scope, filters, limits: { maxMemories: limit ?? 10 } })
-      assert.deepEqual(result.memoryIds, ids)
-      assert.deepEqual(result.provenance.map(({ memoryId }) => memoryId), ids)
+      assert.deepEqual(retrievedMemoryIds(result), ids)
       assert.deepEqual(result.warnings, warnings)
-      if (ids.length === 0) assert.equal(result.context, '')
     }
 
     await compare({}, [], WARNING)
@@ -156,8 +155,7 @@ test('uses pgvector matches and expands comparables beyond lexical and semantic 
   })
   const options = { applicationId: 'ide', mode: 'combined' }
   const semantic = await retrieve('Module transpilation', options)
-  assert.deepEqual(semantic.memoryIds, [])
-  assert.deepEqual(semantic.warnings, WARNING)
+  assert.deepEqual(semantic, { context: [], warnings: WARNING })
   assert.deepEqual(new Set(observations[0].candidates.map(({ id }) => id)), new Set([explicit, rival]))
   assert.deepEqual(observations[0].conflicts, [{ leftId: explicit, rightId: rival }])
   assert.equal(observations[0].cutoff, 0.8)
@@ -165,9 +163,13 @@ test('uses pgvector matches and expands comparables beyond lexical and semantic 
 
   failEmbedding()
   const fallback = await retrieve('Bundler', { ...options, filters: { includeConflicts: true }, limits: { maxMemories: 1 } })
-  assert.deepEqual(fallback.memoryIds, [explicit])
-  assert.deepEqual(fallback.warnings, [{ code: 'SEMANTIC_SEARCH_UNAVAILABLE' }, ...WARNING])
-  assert.equal(fallback.provenance[0].evidence[0].excerpt, 'Bundler instructions: Atlas backend requires JavaScript')
+  assert.deepEqual(fallback, {
+    context: [{
+      memoryId: explicit, category: 'preferences', content: 'Bundler instructions: Atlas backend requires JavaScript',
+      confidence: 0.95, sourceType: 'explicit',
+    }],
+    warnings: [{ code: 'SEMANTIC_SEARCH_UNAVAILABLE' }, ...WARNING],
+  })
   assert.deepEqual(new Set(observations[1].eligibleIds), new Set([explicit, rival]))
 })
 
@@ -204,7 +206,7 @@ test('stronger matches do not hide a filtered result or make warnings depend on 
         filters: { categories: ['skills'], includeInferred: false },
         limits: { maxMemories: 1 },
       })
-      assert.deepEqual(result.memoryIds, [skill])
+      assert.deepEqual(retrievedMemoryIds(result), [skill])
       assert.deepEqual(result.warnings, fallbackWarnings)
     })
     await t.test(`${mode} warns about conflicts at every result limit`, async () => {
@@ -212,10 +214,11 @@ test('stronger matches do not hide a filtered result or make warnings depend on 
         for (const maxMemories of [0, 1, 100]) {
           const result = await retrieve(query, { filters: { includeConflicts }, limits: { maxMemories } })
           assert.deepEqual(result.warnings, [...fallbackWarnings, ...WARNING])
-          assert.equal(result.memoryIds.length, Math.min(maxMemories, includeConflicts ? 54 : 52))
+          assert.equal(result.context.length, Math.min(maxMemories, includeConflicts ? 54 : 52))
           if (maxMemories === 100) {
-            assert.equal(result.memoryIds.includes(preferred), includeConflicts)
-            assert.equal(result.memoryIds.includes(rival), includeConflicts)
+            const ids = retrievedMemoryIds(result)
+            assert.equal(ids.includes(preferred), includeConflicts)
+            assert.equal(ids.includes(rival), includeConflicts)
           }
         }
       }
@@ -232,13 +235,24 @@ test('applies service and request cutoffs to all source types and ranks relevanc
   const confirmed = await seed('The Atlas backend uses authorization tokens', { sourceType: 'confirmed', confidence: 0.92 })
   const below = await seed('The Atlas project has an active backend delivery goal', { sourceType: 'inferred', confidence: 0.75, importance: 'high' })
 
-  assert.deepEqual((await retrieve('Atlas backend', { limits: { maxMemories: 1 } })).memoryIds, [high])
-  assert.deepEqual((await retrieve('Atlas backend')).memoryIds, [high, medium, low, confirmed, inferred])
-  assert.deepEqual((await retrieve('Atlas backend workers', { limits: { maxMemories: 1 } })).memoryIds, [low])
+  assert.deepEqual(retrievedMemoryIds(await retrieve('Atlas backend', { limits: { maxMemories: 1 } })), [high])
+  const ranked = await retrieve('Atlas backend')
+  assert.deepEqual(retrievedMemoryIds(ranked), [high, medium, low, confirmed, inferred])
+  assert.deepEqual(ranked.context.slice(-2), [
+    {
+      memoryId: confirmed, category: 'preferences', content: 'The Atlas backend uses authorization tokens',
+      confidence: 0.92, sourceType: 'confirmed',
+    },
+    {
+      memoryId: inferred, category: 'preferences', content: 'The Atlas backend uses notebooks',
+      confidence: 0.85, sourceType: 'inferred',
+    },
+  ])
+  assert.deepEqual(retrievedMemoryIds(await retrieve('Atlas backend workers', { limits: { maxMemories: 1 } })), [low])
   const broader = await retrieve('Atlas backend', { filters: { minConfidence: 0.75 } })
-  assert.ok(broader.memoryIds.includes(below))
+  assert.ok(retrievedMemoryIds(broader).includes(below))
   const withoutInferences = await retrieve('Atlas backend', { filters: { includeInferred: false, minConfidence: 0 } })
-  assert.deepEqual(withoutInferences.memoryIds, [high, medium, low, confirmed])
+  assert.deepEqual(retrievedMemoryIds(withoutInferences), [high, medium, low, confirmed])
 })
 
 test('filters validity, lifecycle, categories and suppression before conflict evaluation', async () => {
@@ -274,11 +288,13 @@ test('filters validity, lifecycle, categories and suppression before conflict ev
   await mutations.suppress(global)
   for (const mode of ['exact', 'combined']) {
     const result = await retrieve('Atlas backend', { ...local, mode, filters: { includeConflicts: true } })
-    assert.deepEqual(result.memoryIds, [preferred])
-    assert.deepEqual(result.warnings, [])
-    assert.deepEqual(result.provenance.map(({ memoryId }) => memoryId), [preferred])
-    assert.match(result.context, /JavaScript/u)
-    assert.doesNotMatch(result.context, /TypeScript|Python/u)
+    assert.deepEqual(result, {
+      context: [{
+        memoryId: preferred, category: 'preferences', content: 'The Atlas backend prefers JavaScript',
+        confidence: 0.95, sourceType: 'explicit',
+      }],
+      warnings: [],
+    })
   }
   const profile = await retrieval.profile(userId, local)
   assert.deepEqual(profile.memories.map(({ id }) => id), [preferred])
@@ -289,7 +305,7 @@ test('filters validity, lifecycle, categories and suppression before conflict ev
   const exactBoundary = '2026-11-30T00:00:00Z'
   setNow(exactBoundary)
   const future = await retrieve('Atlas backend', { ...local, filters: { categories: ['events'] } })
-  assert.deepEqual(future.memoryIds, [pending])
+  assert.deepEqual(retrievedMemoryIds(future), [pending])
 })
 
 test('only treats directly contradictory, equally qualified claims as conflicts', async () => {
@@ -304,11 +320,11 @@ test('only treats directly contradictory, equally qualified claims as conflicts'
     seed('Atlas backend uses PostgreSQL as its database', { applicationId: 'ide', claim: claim('projectTechnology', 'PostgreSQL', { ...project, technologyRole: 'database' }) }),
   ])
   const compatible = await retrieve('Help with the Atlas backend', { applicationId: 'ide', mode: 'combined' })
-  assert.deepEqual(new Set(compatible.memoryIds), new Set(expected))
+  assert.deepEqual(new Set(retrievedMemoryIds(compatible)), new Set(expected))
   assert.deepEqual(compatible.warnings, [])
 
   await seed('I do not know TypeScript', { applicationId: 'ide', claim: { ...claim('skillMembership', true, { skill: 'TypeScript' }), negated: true } })
   const conflicting = await retrieve('Help with the Atlas backend', { applicationId: 'ide', mode: 'combined' })
-  assert.deepEqual(new Set(conflicting.memoryIds), new Set(expected.filter((_, index) => index !== 3)))
+  assert.deepEqual(new Set(retrievedMemoryIds(conflicting)), new Set(expected.filter((_, index) => index !== 3)))
   assert.deepEqual(conflicting.warnings, WARNING)
 })

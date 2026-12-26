@@ -21,7 +21,9 @@ Use sentence-case Markdown headings and two-space indentation in fenced `json` e
 
 ## Verification and testing
 
-Run `npm run lint` and `npm test` against the local Compose database. Use deterministic provider fixtures for endpoint tests. For provider changes, use loopback HTTP fixtures to verify structured requests and error mapping. Check behavior changes against PRD §12. For request or error changes, verify the generated `/swagger.json` constraints and examples against HTTP behavior. For retrieval changes, verify candidate filters and warnings against Appendix B. For evaluation changes, follow PRD §11 using synthetic or de-identified conversations, test the runner with deterministic fixtures, and run `npm run benchmark:check`.
+Run `npm run lint` and `npm test` against the local Compose database. Use deterministic provider fixtures for endpoint tests. For provider changes, use loopback HTTP fixtures to verify structured requests and error mapping. Check behavior changes against PRD §12. For REST contract changes, verify the generated `/swagger.json` constraints and examples against HTTP behavior.
+
+For retrieval changes, verify the response shape, candidate filters, and warnings against Appendix B. Check the sample integration and benchmark when changing the retrieval response. For evaluation changes, follow PRD §11 using synthetic or de-identified conversations, test the runner with deterministic fixtures, and run `npm run benchmark:check`.
 
 ## Commits and pull requests
 

@@ -35,6 +35,7 @@ export function candidate(excerpt, options = {}) {
 
 export const userTurn = (content, observedAt) => ({ role: 'user', content, ...(observedAt && { observedAt }) })
 export const assistantTurn = (content, observedAt) => ({ role: 'assistant', content, ...(observedAt && { observedAt }) })
+export const retrievedMemoryIds = ({ context }) => context.map(({ memoryId }) => memoryId)
 
 export function testDatabaseUrl(environment = process.env) {
   const url = environment.TEST_DATABASE_URL?.trim() || environment.DATABASE_URL?.trim()

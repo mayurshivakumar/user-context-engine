@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from '../src/server.js'
-import { candidate, dbFixture, preference, userTurn } from './db-fixtures.js'
+import { candidate, dbFixture, preference, retrievedMemoryIds, userTurn } from './db-fixtures.js'
 
 const setup = dbFixture()
 const instant = (date) => `${date}T00:00:00.000Z`
@@ -69,7 +69,7 @@ test('a late report reuses its historical period when the user switches back to 
   assert.deepEqual((await h.get(last)).evidence.map(({ observedAt }) => observedAt), [resumeAt])
   assert.equal((await h.get(middle)).validUntil, resumeAt)
   assert.equal((await h.get(middle)).importance, 'low')
-  assert.deepEqual((await h.retrieve()).memoryIds, [last])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [last])
 })
 
 test('a switch back keeps its own period in every arrival order', async t => {
@@ -93,7 +93,7 @@ test('a switch back keeps its own period in every arrival order', async t => {
         const { validFrom, validUntil } = await h.get(id)
         return [validFrom, validUntil]
       })), [[firstAt, switchAt], [switchAt, returnAt], [returnAt, null]])
-      assert.deepEqual((await h.retrieve()).memoryIds, [ids[2]])
+      assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [ids[2]])
       assert.equal(await h.submit(...reports[2]), ids[2])
       const [value, observedAt, replacement] = reports[2]
       assert.equal(await h.submit(value, observedAt, replacement), ids[2])
@@ -127,7 +127,7 @@ test('overlapping equivalent evidence extends a stated end and preserves an omit
   assert.equal((await h.get(id)).validUntil, secondEnd)
   assert.equal(await h.submit('JavaScript', instant('2026-11-18'), { validUntil: { kind: 'open' } }), id)
   assert.equal((await h.get(id)).validUntil, null)
-  assert.deepEqual((await h.retrieve()).memoryIds, [id])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [id])
 })
 
 test('validity extension respects another period and a scheduled handoff', async t => {
@@ -171,7 +171,7 @@ test('events with multiple switches reconcile by effective time regardless of ca
   assert.notEqual(last, first)
   assert.equal((await h.get(first)).validUntil, switchAt)
   assert.equal((await h.get(middle)).validUntil, resumeAt)
-  assert.deepEqual((await h.retrieve()).memoryIds, [last])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [last])
 })
 
 test('a clear earlier switch into a known future period moves both sides of the boundary', async t => {
@@ -183,9 +183,9 @@ test('a clear earlier switch into a known future period moves both sides of the 
   assert.equal((await h.get(first)).validUntil, switchAt)
   assert.equal((await h.get(future)).validFrom, switchAt)
   h.setTime('2026-11-30T23:59:59.999Z')
-  assert.deepEqual((await h.retrieve()).memoryIds, [first])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [first])
   h.setTime(switchAt)
-  assert.deepEqual((await h.retrieve()).memoryIds, [future])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [future])
   assert.equal((await h.get(first)).status, 'superseded')
 })
 
@@ -203,7 +203,7 @@ test('an ordinary equivalent assertion can extend a future period without moving
   assert.equal(beforeSwitch.statusCode, 200, beforeSwitch.payload)
   assert.equal((await h.get(first)).validUntil, null)
   h.setTime(switchAt)
-  assert.deepEqual((await h.retrieve()).memoryIds, [first])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [first])
 })
 
 test('an intervening switch closes only the widened part of a later anchored period', async t => {
@@ -223,13 +223,13 @@ test('an intervening switch closes only the widened part of a later anchored per
       if (!removeBeforeSwitch) {
         h.setTime(middleAt)
         assert.equal((await h.get(final)).validFrom, finalAt)
-        assert.deepEqual((await h.retrieve()).memoryIds, [middle])
+        assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [middle])
       }
       assert.equal((await h.app.inject({ method: 'DELETE', url: `/v1/memories/${middle}` })).statusCode, 204)
       assert.equal((await h.get(final)).validFrom, removeBeforeSwitch ? reportAt : finalAt)
       assert.equal((await h.get(final)).validUntil, null)
       h.setTime(finalAt)
-      assert.deepEqual((await h.retrieve()).memoryIds, [final])
+      assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [final])
     })
   }
 })
@@ -255,10 +255,10 @@ test('canceling a scheduled middle switch honors later predecessor conditions in
           assert.equal(canceled.statusCode, operation === 'archive' ? 200 : 204)
           assert.equal((await h.get(first)).validUntil, fromValue === null ? finalAt : null)
           h.setTime(middleAt)
-          assert.deepEqual((await h.retrieve()).memoryIds, [first])
+          assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [first])
           h.setTime(finalAt)
           const result = await h.retrieve()
-          assert.deepEqual(result.memoryIds, fromValue === null ? [final] : [])
+          assert.deepEqual(retrievedMemoryIds(result), fromValue === null ? [final] : [])
           assert.deepEqual(result.warnings, fromValue === null ? [] : [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }])
         })
       }
@@ -272,16 +272,14 @@ test('contradictory replacements starting at the same instant remain unresolved'
   const switchAt = instant('2026-12-10')
   const ts = await h.submit('TypeScript', switchAt, { replacement: { fromValue: null } })
   const python = await h.submit('Python', switchAt, { replacement: { fromValue: null } })
-  assert.deepEqual((await h.retrieve()).memoryIds, [first])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [first])
   const reportAt = instant('2026-12-01')
   assert.equal(await h.submit('TypeScript', reportAt), ts)
   assert.equal(await h.submit('Python', reportAt), python)
   h.setTime(switchAt)
   assert.equal((await h.get(ts)).status, 'active')
   assert.equal((await h.get(python)).status, 'active')
-  const result = await h.retrieve()
-  assert.deepEqual(result.memoryIds, [])
-  assert.deepEqual(result.warnings, [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }])
+  assert.deepEqual(await h.retrieve(), { context: [], warnings: [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }] })
 })
 
 test('removing a replacement at its effective boundary preserves its predecessor as history', async t => {
@@ -292,7 +290,7 @@ test('removing a replacement at its effective boundary preserves its predecessor
       const switchAt = instant('2026-12-10')
       const replacement = await h.submit('TypeScript', switchAt, { replacement: { fromValue: 'JavaScript' } })
       h.setTime(switchAt)
-      assert.deepEqual((await h.retrieve()).memoryIds, [replacement])
+      assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [replacement])
       const removed = operation === 'archive'
         ? await h.patch(replacement, { status: 'archived' })
         : await h.app.inject({ method: 'DELETE', url: `/v1/memories/${replacement}` })
@@ -300,7 +298,7 @@ test('removing a replacement at its effective boundary preserves its predecessor
       const history = await h.get(first)
       assert.equal(history.status, 'superseded')
       assert.equal(history.validUntil, switchAt)
-      assert.deepEqual((await h.retrieve()).memoryIds, [])
+      assert.deepEqual((await h.retrieve()).context, [])
     })
   }
 })
@@ -337,7 +335,7 @@ test('a correction rejects an overlapping equivalent period without persisting a
   })
   assert.equal(overlapping.statusCode, 409)
   assert.deepEqual(overlapping.result.error.details, { existingMemoryId: newer })
-  assert.deepEqual((await h.retrieve()).memoryIds, [newer])
+  assert.deepEqual(retrievedMemoryIds(await h.retrieve()), [newer])
 })
 
 test('moving a switch cannot create overlapping periods for two other memories', async t => {

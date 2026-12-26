@@ -93,21 +93,22 @@ export function measureRetrieval(expected, body, diagnostics, resolveId, latency
     const rightId = resolveId(rightRef)
     return leftId && rightId && conflicts.some(pair => otherEnd(pair, leftId) === rightId)
   })
-  const firstFive = body.memoryIds.slice(0, 5)
-  const returned = body.memoryIds.map(id => byId.get(id)).filter(Boolean)
+  const memoryIds = body.context.map(({ memoryId }) => memoryId)
+  const firstFive = memoryIds.slice(0, 5)
+  const returned = memoryIds.map(id => byId.get(id)).filter(Boolean)
   return {
     latencyMs,
-    memoryIds: body.memoryIds,
+    memoryIds,
     warnings: body.warnings,
-    relevant: body.memoryIds.filter(id => relevant.has(id)).length,
+    relevant: memoryIds.filter(id => relevant.has(id)).length,
     relevantAt5: firstFive.filter(id => relevant.has(id)).length,
     slotsAt5: firstFive.length || Number(expected.relevant.length > 0),
     expectedUseful: expected.relevant.length > 0,
-    stale: body.memoryIds.filter(id => stale.has(id)).length,
+    stale: memoryIds.filter(id => stale.has(id)).length,
     temporal: Boolean(expected.stale?.length),
     checkConflict,
     conflictCorrect: Number(expectedIds.every(Boolean) && warning === (expected.expectedWarning ?? false) && conflictPairsCorrect &&
-      body.memoryIds.length === relevant.size && body.memoryIds.every(id => relevant.has(id))),
+      memoryIds.length === relevant.size && memoryIds.every(id => relevant.has(id))),
     conflictLoss,
     conflictLossEligible,
     containsContradiction: returned.some((memory, i) => returned.slice(i + 1)

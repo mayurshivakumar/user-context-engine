@@ -178,10 +178,9 @@ export function createRetrieval({
     const selected = rankMemories(eligible, relevance).slice(0, maxMemories)
 
     return {
-      status: 'ok', requestId,
-      context: selected.map(({ content }) => `- ${content.replace(/\s+/g, ' ').trim()}`).join('\n'),
-      memoryIds: selected.map(({ id }) => id),
-      provenance: selected.map(({ id, evidence, validityEvidence }) => ({ memoryId: id, evidence, validityEvidence })),
+      context: selected.map(({ id, category, content, confidence, sourceType }) => ({
+        memoryId: id, category, content, confidence, sourceType,
+      })),
       warnings,
     }
   }

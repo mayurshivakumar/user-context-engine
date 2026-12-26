@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import { answerWithContext, ANSWER_PROMPT_VERSION, requestJson } from '../examples/integration.js'
+import { answerWithContext, ANSWER_PROMPT_VERSION, formatContext, requestJson } from '../examples/integration.js'
 import { claimIdentity } from '../src/claims.js'
 import { readConfig } from '../src/config.js'
 import { prepareExtraction, prepareExtractionInput } from '../src/extraction.js'
@@ -166,7 +166,7 @@ export async function scorePair({ write, grade }, query, context, rubric, index)
   }
 }
 
-async function runScenario(services, scenario, index) {
+export async function runScenario(services, scenario, index) {
   const report = { id: scenario.id, fullTranscripts: [], userOnly: [], overallExtraction: [],
     extractionModels: new Set(), retrievals: [], failures: [] }
   const memoryIds = []
@@ -189,12 +189,14 @@ async function runScenario(services, scenario, index) {
     const { query, filters, limits, mode } = retrieval
     const payload = { ...scopeFor(scenario, retrieval), query, filters, limits, mode }
     const start = performance.now()
-    const body = await requestJson(services.baseURL, '/v1/context/retrieve', { method: 'POST', payload })
+    const { body, requestId } = await requestJson(services.baseURL, '/v1/context/retrieve', {
+      method: 'POST', payload, includeRequestId: true,
+    })
     const latencyMs = performance.now() - start
-    const diagnostics = services.takeDiagnostics(body.requestId)
+    const diagnostics = services.takeDiagnostics(requestId)
     report.retrievals.push({ settings: payload, ...measureRetrieval(retrieval, body, diagnostics, resolveId, latencyMs) })
     if (report.retrievals.length === 1) {
-      report.answerPair = await scorePair(services, query, body.context, scenario.rubric, index)
+      report.answerPair = await scorePair(services, query, formatContext(body.context), scenario.rubric, index)
     }
   }
   report.extractionModels = [...report.extractionModels]

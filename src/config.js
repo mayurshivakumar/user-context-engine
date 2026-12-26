@@ -38,6 +38,7 @@ export function readConfig(environment = process.env) {
       value => Number.isInteger(value) && value > 0 && value <= 65535),
     minConfidence: numberFromEnvironment(environment, 'MIN_CONFIDENCE', 0.8,
       value => value >= 0 && value <= 1),
+    logResponseBody: environment.LOG_RESPONSE_BODY === 'true',
     models: {
       ...readTextModelConfig(environment),
       embeddingModel: requiredFromEnvironment(environment, 'OPENAI_EMBEDDING_MODEL'),

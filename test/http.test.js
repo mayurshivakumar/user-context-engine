@@ -94,17 +94,37 @@ test('Swagger serves its interactive UI and documents all P0 endpoints', async t
 })
 
 test('Swagger documents closed retrieval objects and string-or-null claim qualifiers', async t => {
-  const server = await startServer(t, { retrieval: { retrieve: async () => ({ status: 'ok' }) } })
+  const server = await startServer(t, { retrieval: { retrieve: async () => ({ context: [], warnings: [] }) } })
   for (const query of ['', '?tags=Retrieval', '?tags=Memories', '?tags=Profile']) {
     const { statusCode, result } = await server.inject(`/swagger.json${query}`)
     assert.equal(statusCode, 200)
-    const { schemas } = result.components
+    const { paths, components: { schemas } } = result
     const resolve = schema => schema.$ref ? schemas[schema.$ref.split('/').at(-1)] : schema
     if (query === '' || query === '?tags=Retrieval') {
       const { RetrievalRequest } = schemas
       assert.equal(RetrievalRequest.additionalProperties, false)
       assert.equal(resolve(RetrievalRequest.properties.filters).additionalProperties, false)
       assert.equal(resolve(RetrievalRequest.properties.limits).additionalProperties, false)
+
+      const { schema, examples } = paths['/v1/context/retrieve'].post.responses[200].content['application/json']
+      const contextPackage = resolve(schema)
+      const context = resolve(contextPackage.properties.context)
+      const memory = resolve(context.items)
+      const fields = ['memoryId', 'category', 'content', 'confidence', 'sourceType']
+      assert.equal(contextPackage.additionalProperties, false)
+      assert.deepEqual(contextPackage.required, ['context', 'warnings'])
+      assert.deepEqual(Object.keys(contextPackage.properties), contextPackage.required)
+      assert.equal(context.type, 'array')
+      assert.equal(resolve(contextPackage.properties.warnings).type, 'array')
+      assert.equal(memory.additionalProperties, false)
+      assert.deepEqual(memory.required, fields)
+      assert.deepEqual(Object.keys(memory.properties), fields)
+      assert.deepEqual(memory.properties.confidence, { type: 'number', minimum: 0, maximum: 1 })
+      assert.deepEqual(resolve(memory.properties.sourceType).enum, ['explicit', 'confirmed', 'inferred'])
+      assert.deepEqual(examples.ranked.value, contextPackage.example)
+      assert.deepEqual(Object.keys(examples.ranked.value.context[0]), fields)
+      assert.deepEqual(examples.ranked.value.warnings, [])
+      assert.deepEqual(examples.conflict.value, { context: [], warnings: [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }] })
     }
     if (query !== '?tags=Retrieval') {
       const claims = [schemas.Claim]
@@ -133,6 +153,7 @@ test('Swagger documents closed retrieval objects and string-or-null claim qualif
     payload: { ...retrieval, filters: { includeConflicts: false }, limits: { maxMemories: 1 } },
   })
   assert.equal(valid.statusCode, 200)
+  assert.deepEqual(valid.result, { context: [], warnings: [] })
 
   for (const [qualifiers, expectedStatus] of [
     [{ project: 'Atlas', task: null }, 200],
@@ -292,13 +313,70 @@ test('ingestion validates inputs, keeps the supplied timestamps and logs only re
   assert.deepEqual(calls, [{ payload, meta: { idempotencyKey: 'replay-1', requestId: response.headers['x-request-id'], receivedAt } }])
   assert.equal(logs.at(-1).route, '/v1/events')
   assert.equal(logs.at(-1).requestId, response.headers['x-request-id'])
+  assert.ok(logs.every(entry => !Object.hasOwn(entry, 'responseBody')))
   assert.doesNotMatch(JSON.stringify(logs), /TypeScript|usr_route|replay-1/)
+})
+
+test('includes JSON API response bodies in request logs when enabled', async t => {
+  const logs = []
+  const evidence = [{ role: 'user', excerpt: 'I prefer TypeScript.' }]
+  const server = await startServer(t, {
+    logResponseBody: true,
+    log: entry => logs.push(JSON.stringify(entry)),
+    retrieval: {
+      retrieve: async () => ({
+        context: [{
+          memoryId: 'mem_route', category: 'preferences', content: 'Prefers TypeScript.\nUse it for Atlas.',
+          confidence: 0.99, sourceType: 'explicit',
+        }],
+        warnings: [{ code: 'SEMANTIC_SEARCH_UNAVAILABLE' }],
+      }),
+    },
+    getMemory: async id => ({ id, evidence }),
+  })
+
+  const requests = [
+    [{ method: 'POST', url: '/v1/events', payload: ingestionPayload }, 201],
+    [{ method: 'POST', url: '/v1/context/retrieve', payload: { userId: 'usr_route', query: 'Atlas' } }, 200],
+    [{ url: '/v1/memories/mem_route' }, 200],
+    [{ method: 'POST', url: '/v1/events', payload: {} }, 400],
+    [{ url: '/v1/unknown' }, 404],
+  ]
+  for (const [request, statusCode] of requests) {
+    const response = await server.inject(request)
+    assert.equal(response.statusCode, statusCode, request.url)
+    const entry = JSON.parse(logs.at(-1))
+    assert.equal(entry.event, 'request')
+    assert.equal(entry.requestId, response.headers['x-request-id'])
+    assert.equal(entry.statusCode, statusCode)
+    assert.deepEqual(entry.responseBody, JSON.parse(response.payload))
+  }
+  assert.equal(logs.length, requests.length)
+})
+
+test('logs metadata for bodyless responses and Swagger with response logging enabled', async t => {
+  const logs = []
+  const server = await startServer(t, { logResponseBody: true, log: entry => logs.push(entry) })
+
+  for (const [request, statusCode] of [
+    [{ method: 'HEAD', url: '/v1/memories/mem_route' }, 200],
+    [{ method: 'DELETE', url: '/v1/memories/mem_route' }, 204],
+    [{ url: '/swagger.json' }, 200],
+    [{ url: '/' }, 200],
+    [{ url: '/swaggerui/favicon-32x32.png' }, 200],
+  ]) {
+    const response = await server.inject(request)
+    assert.equal(response.statusCode, statusCode, request.url)
+    assert.equal(logs.at(-1).requestId, response.headers['x-request-id'])
+    assert.equal(Object.hasOwn(logs.at(-1), 'responseBody'), false)
+  }
 })
 
 test('HTTP responses preserve OpenAI errors and distinguish engine errors', async t => {
   const upstreamBody = { error: { message: 'Slow down', type: 'rate_limit' } }
   const failures = [
-    [new UpstreamError(429, { body: upstreamBody, retryAfter: '7' }), 429, upstreamBody, '7'],
+    [new UpstreamError(429, { body: upstreamBody, text: JSON.stringify(upstreamBody, null, 2), retryAfter: '7' }),
+      429, upstreamBody, '7'],
     [new UpstreamError(401, { text: 'invalid credential' }), 401, { error: { code: 'OPENAI_HTTP_ERROR', message: 'invalid credential' } }],
     [new UpstreamError(400, { body: false, retryAfter: '2' }), 400, false, '2'],
     [new UpstreamError(502, { body: null }), 502, null],
@@ -312,7 +390,12 @@ test('HTTP responses preserve OpenAI errors and distinguish engine errors', asyn
     }],
   ]
   let currentError
-  const server = await startServer(t, { ingest: async () => { throw currentError } })
+  const logs = []
+  const server = await startServer(t, {
+    ingest: async () => { throw currentError },
+    logResponseBody: true,
+    log: entry => logs.push(entry),
+  })
 
   for (const [error, status, body, retryAfter] of failures) {
     currentError = error
@@ -321,6 +404,8 @@ test('HTTP responses preserve OpenAI errors and distinguish engine errors', asyn
     assert.deepEqual(JSON.parse(response.payload), body)
     assert.match(response.headers['x-request-id'], /^req_/)
     assert.equal(response.headers['retry-after'], retryAfter)
+    assert.equal(logs.at(-1).requestId, response.headers['x-request-id'])
+    assert.deepEqual(logs.at(-1).responseBody, body)
   }
 })
 

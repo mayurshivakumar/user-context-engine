@@ -18,7 +18,7 @@ sequenceDiagram
   App->>Engine: Request context for a new question
   Engine->>DB: Search selected scopes
   DB-->>Engine: Candidate memories and evidence
-  Engine-->>App: Context, provenance, and warnings
+  Engine-->>App: Ranked memories and warnings
   Note over App: App calls its<br/>answer model
 ```
 
@@ -56,12 +56,15 @@ Start the database and apply migrations, then select **User Context Engine (node
 
 Run `npm run dev` to use nodemon from a terminal.
 
+To see API response bodies in the terminal logs, set `LOG_RESPONSE_BODY=true` in `.env` and restart Hapi. JSON bodies from `/v1/` appear as `responseBody` on the request log line and can include stored memories, verbatim evidence, and provider error text. By default, logs contain only request metadata.
+
 ## API conventions
 
 - `POST /v1/events` accepts either `messages` or `profileFields`. Message events return generated `profileFields` from the event's memories that qualify for the current profile. With the same input, `Idempotency-Key` replays the committed event and memory IDs and recomputes generated fields. Individual memory mutations also accept keys. The user-wide purge applies to current data every time. Supply real calendar timestamps with a UTC offset. Invalid timestamps return `400`.
 - `GET /v1/users/{userId}/memories` takes optional `applicationId`, `q`, `limit`, and `offset`. The default page size is 25. List and detail responses expose lifecycle and suppression state. Detail includes the current `evidence`, `validityEvidence`, and prior `versions`.
 - A memory is valid from `validFrom` until immediately before `validUntil`. Date-only and relative dates use the event’s `timeZone`, which defaults to UTC. A scheduled replacement takes effect at its start. Archiving or deleting it before then recalculates later scheduled transitions. [Timeline decision](docs/adr/0006-reconcile-memory-periods-by-effective-time.md)
 - To correct or reaffirm a claim, `PATCH /v1/memories/{memoryId}` accepts `claim` and `content` together. To correct dates, supply `validFrom`, `validUntil`, or both. A `null` `validUntil` clears the original end. An overlapping equivalent active memory returns `409 MEMORY_ALREADY_EXISTS` with its ID in `error.details.existingMemoryId`. Send `{ "status": "archived" }` to archive a memory.
+- `POST /v1/context/retrieve` returns a ranked `context` array and `warnings`. Use each item's `content` in the answer prompt and its `memoryId` to look up evidence through `GET /v1/memories/{memoryId}`.
 - Retrieval defaults to exact scope, 10 memories, and the configured confidence cutoff of `0.80`. `combined` adds the user's top-level scope when `applicationId` is supplied. Conflict warnings are determined before ranking and limits. The profile uses the exact scope and the default eligibility rules.
 - Responses carry `X-Request-Id`. Engine errors use `{ "error": { "code": "…", "message": "…" } }`, with details when applicable. A refused, incomplete, or invalid extraction returns `502 UNUSABLE_MODEL_OUTPUT`. Upstream JSON errors carry the provider's status and body. Use the request ID to correlate metadata in server logs.
 

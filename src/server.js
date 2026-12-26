@@ -43,6 +43,26 @@ function normalizeResponse(response, h) {
   return response
 }
 
+function responseLogFields(request, response) {
+  const { headers, source, statusCode, variety } = response
+  if (!request.path.startsWith('/v1/') || request.method === 'head' ||
+    statusCode === 204 || statusCode === 304 || variety !== 'plain' || source === null) {
+    return undefined
+  }
+
+  const contentType = headers['content-type']?.split(';', 1)[0].trim().toLowerCase()
+  if (contentType !== undefined && contentType !== 'application/json') return undefined
+  if (typeof source !== 'string') return { responseBody: source }
+  if (contentType === undefined) return undefined
+
+  // Hapi serves upstream JSON error bodies as pre-serialized strings.
+  try {
+    return { responseBody: JSON.parse(source) }
+  } catch {
+    return undefined
+  }
+}
+
 function documentSchemaConstraints({ paths, components }) {
   // hapi-swagger drops some Joi object constraints when generating OpenAPI.
   const requiredBodies = [
@@ -68,6 +88,17 @@ function documentSchemaConstraints({ paths, components }) {
     retrieval.additionalProperties = false
     resolveSchema(retrieval.properties.filters).additionalProperties = false
     resolveSchema(retrieval.properties.limits).additionalProperties = false
+  }
+  const retrievalResponse = paths['/v1/context/retrieve']?.post?.responses[200]?.content?.['application/json']
+  if (retrievalResponse) {
+    const contextPackage = resolveSchema(retrievalResponse.schema)
+    const context = resolveSchema(contextPackage.properties.context)
+    contextPackage.additionalProperties = false
+    resolveSchema(context.items).additionalProperties = false
+    retrievalResponse.examples = {
+      ranked: { value: contextPackage.example },
+      conflict: { value: { context: [], warnings: [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }] } },
+    }
   }
   if (schemas.MemoryPatch) {
     schemas.MemoryPatch.oneOf = [
@@ -101,7 +132,8 @@ function documentSchemaConstraints({ paths, components }) {
 }
 
 export async function createServer({
-  ingest, mutations, retrieval, getMemory, capturePurgeEpoch, port = 3000, clock = () => new Date(), log,
+  ingest, mutations, retrieval, getMemory, capturePurgeEpoch, port = 3000, clock = () => new Date(),
+  log, logResponseBody = false,
 }) {
   const server = Hapi.server({ host: '127.0.0.1', port })
   server.ext('onRequest', (request, h) => {
@@ -130,6 +162,7 @@ export async function createServer({
       route: request.route.path,
       statusCode: response.statusCode,
       elapsedMs: Math.round(performance.now() - start),
+      ...(logResponseBody ? responseLogFields(request, response) : {}),
     })
     return response === request.response ? h.continue : response
   })
@@ -154,7 +187,9 @@ export async function createServer({
   return server
 }
 
-export function createApp({ store, provider, clock = () => new Date(), minConfidence, observeRetrieval, port, log }) {
+export function createApp({
+  store, provider, clock = () => new Date(), minConfidence, observeRetrieval, port, log, logResponseBody,
+}) {
   const dependencies = { store, provider, clock }
   return createServer({
     ingest: createIngestion({ ...dependencies, minConfidence }),
@@ -169,5 +204,6 @@ export function createApp({ store, provider, clock = () => new Date(), minConfid
     port,
     clock,
     log,
+    logResponseBody,
   })
 }

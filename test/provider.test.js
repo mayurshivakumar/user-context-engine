@@ -91,6 +91,13 @@ test('requires explicit provider and model settings', () => {
   assert.throws(() => selectModelProvider('unsupported'), /MODEL_PROVIDER/)
 })
 
+test('enables response body logging only for the literal true setting', () => {
+  for (const value of [undefined, '', 'false', 'TRUE']) {
+    assert.equal(readConfig({ ...modelEnvironment, LOG_RESPONSE_BODY: value }).logResponseBody, false)
+  }
+  assert.equal(readConfig({ ...modelEnvironment, LOG_RESPONSE_BODY: 'true' }).logResponseBody, true)
+})
+
 test('reads trimmed settings for the text-only smoke test', () => {
   const environment = {
     MODEL_PROVIDER: ' openai ', OPENAI_TEXT_MODEL: ' fixture-text-model ', OPENAI_API_KEY: '', OPENAI_REASONING_EFFORT: ' low ',

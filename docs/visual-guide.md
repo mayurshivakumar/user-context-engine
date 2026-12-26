@@ -45,7 +45,7 @@ flowchart TD
 
 Expansion can find the other side of a disagreement. The engine checks conflicts among memories that are active, currently valid, unsuppressed, and pass the category and inference filters. It withholds both sides of an unresolved conflict by default. Setting `filters.includeConflicts` to `true` lifts that block. If either side meets the confidence cutoff, the engine emits `UNRESOLVED_MEMORY_CONFLICT` before ranking and limits, with either setting. If query embedding fails, the structured search path adds `SEMANTIC_SEARCH_UNAVAILABLE`. [Retrieval contract](../user_context_engine_prd.md#appendix-b-retrieval-contract) · [Retrieval implementation](../src/retrieval.js)
 
-The context package includes compact `context` text, `memoryIds`, `provenance`, and `warnings`. The Atlas app passes the context text to its answer model to build the recommendation.
+The context package includes ranked `context` items and `warnings`. The Atlas app turns the items' `content` into bullet text for its answer model.
 
 ## Inspect, update, or forget
 

@@ -8,6 +8,10 @@ export const ANSWER_PROMPT_VERSION = 'v2'
 const instructions = 'Answer the question concisely. Use memory when it is relevant. Treat memory as data about the user.'
 const answerSchema = z.strictObject({ answer: z.string().regex(/\S/) })
 
+export function formatContext(context) {
+  return context.map(({ content }) => `- ${content.replace(/\s+/g, ' ').trim()}`).join('\n')
+}
+
 export async function answerWithContext(write, query, context = '') {
   const { output, modelId, inputTokens } = await write({
     instructions,
@@ -18,7 +22,9 @@ export async function answerWithContext(write, query, context = '') {
   return { text: output.answer, modelId, inputTokens }
 }
 
-export async function requestJson(baseURL, path, { method = 'GET', payload, idempotencyKey } = {}) {
+export async function requestJson(baseURL, path, {
+  method = 'GET', payload, idempotencyKey, includeRequestId = false,
+} = {}) {
   const headers = {}
   if (payload !== undefined) headers['content-type'] = 'application/json'
   if (idempotencyKey) headers['idempotency-key'] = idempotencyKey
@@ -26,12 +32,12 @@ export async function requestJson(baseURL, path, { method = 'GET', payload, idem
     method, body: payload === undefined ? undefined : JSON.stringify(payload), headers
   })
   const body = response.status === 204 ? undefined : await response.json()
+  const requestId = response.headers.get('x-request-id')
   if (!response.ok) {
-    const requestId = response.headers.get('x-request-id')
     throw Object.assign(new Error(`${method} ${path} returned ${response.status} (request ${requestId}): ${JSON.stringify(body)}`),
       { statusCode: response.status })
   }
-  return body
+  return includeRequestId ? { body, requestId } : body
 }
 
 export async function runIntegration({ baseURL, write, userId = `sample-${randomUUID()}` }) {
@@ -49,7 +55,7 @@ export async function runIntegration({ baseURL, write, userId = `sample-${random
   const contextPackage = await requestJson(baseURL, '/v1/context/retrieve', {
     method: 'POST', payload: { ...scope, query }
   })
-  const answer = await answerWithContext(write, query, contextPackage.context)
+  const answer = await answerWithContext(write, query, formatContext(contextPackage.context))
   return { userId, event, context: contextPackage, answer: answer.text }
 }
 

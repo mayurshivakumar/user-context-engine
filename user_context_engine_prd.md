@@ -1,7 +1,7 @@
 # User Context Engine — Product Requirements Document
 
-**Version:** 1.5\
-**Date:** November 29, 2026\
+**Version:** 1.6\
+**Date:** December 15, 2026\
 **Status:** Proposed for proof of concept (POC)\
 **Repository:** `user-context-engine`
 
@@ -10,7 +10,7 @@
 User Context Engine turns user interactions into an evolving, structured profile backed by traceable evidence. The developer-first POC runs on a laptop with a local REST API. It prioritizes a working integration and a small benchmark. Scaling follows the POC.
 
 1. **Ingest memories.** Send conversation turns or profile fields to `POST /v1/events`. The engine extracts durable claims, reconciles them with existing memories, and returns the event and memory IDs after commit.
-2. **Retrieve context.** Send a later question to `POST /v1/context/retrieve`. The engine returns relevant memories with provenance and warnings. The application uses the context in its own model call.
+2. **Retrieve context.** Send a later question to `POST /v1/context/retrieve`. The engine returns ranked memory summaries and warnings. The application uses the context in its own model call.
 3. **Manage memories.** Inspect a memory's evidence, correct it, or suppress, archive, or delete it. A local operator can purge a user's memory across all scopes.
 
 See the [API contract](#9-rest-api) for integration, the [benchmark](#11-evaluation-and-metrics) for quality targets, and the [acceptance criteria](#12-acceptance-criteria) for expected behavior.
@@ -51,7 +51,7 @@ Use cases include continuity across conversations, preference adaptation, projec
 - Retrieve the smallest useful subset of memories.
 - Give direct user statements and clear confirmations higher evidence authority than inferences. Track observation and validity separately, and require clear evidence of a change to supersede a memory.
 
-A **memory** is a normalized durable item. A **profile** is a derived view of current, eligible memories within a scope. An **episodic memory** records a specific event or decision. A **semantic memory** captures a generalized fact or preference. A **context package** contains ranked memories, their provenance, and retrieval warnings for a query.
+A **memory** is a normalized durable item. A **profile** is a derived view of current, eligible memories within a scope. An **episodic memory** records a specific event or decision. A **semantic memory** captures a generalized fact or preference. A **context package** contains ranked memory summaries and retrieval warnings for a query.
 
 ## 6. Core workflows
 
@@ -66,7 +66,7 @@ A **memory** is a normalized durable item. A **profile** is a derived view of cu
 
 1. Send a user ID and question with optional application ID, mode, filters, and memory limit. See [retrieval options](#retrieval-options).
 2. Search the selected scopes and expand matches. Filter candidates, evaluate conflicts and confidence, determine warnings, then rank and limit results. See [Appendix B](#appendix-b-retrieval-contract).
-3. Return compact context with memory IDs, provenance, and warnings for the application to use in its model request.
+3. Return the ranked `context` array and `warnings` for the application to use in its model request. Use `memoryId` to inspect a memory's evidence when needed.
 
 ### Correct or forget
 
@@ -422,7 +422,7 @@ Report the following as POC baselines alongside the existing quality targets.
 ### Local setup and sample integration
 
 - Follow the [quickstart](README.md#quickstart) to run Hapi on the laptop's loopback interface and connect to PostgreSQL with pgvector in Docker via a connection string. Require the provider and both model IDs in the environment. With a blank OpenAI key, allow memory inspection and structured retrieval.
-- Run the sample application. It submits turns to `POST /v1/events`, calls `POST /v1/context/retrieve`, and passes the returned context to its model.
+- Run the sample application. It submits turns to `POST /v1/events`, calls `POST /v1/context/retrieve`, and passes the returned memory content to its model as bullets.
 
 ### Ingestion and replay
 
@@ -473,9 +473,10 @@ Report the following as POC baselines alongside the existing quality targets.
 - Verify that Python and TypeScript skills coexist, as do TypeScript and PostgreSQL in different roles on one component. A claim and its direct negation conflict under matching qualifiers and overlapping validity.
 - Give two conflicting memories passing confidence scores and put one outside the initial shortlist. Comparable-memory expansion finds it, and default retrieval excludes both with a warning.
 - Fail query embedding and return structured results with `SEMANTIC_SEARCH_UNAVAILABLE`, applying the same conflict rules.
-- Honor validity and request filters and return provenance for selected memories. Exclude archived, superseded, and deleted memories even with `filters.includeConflicts=true`.
+- Return `context` and `warnings` in the `200 OK` body and `X-Request-Id` in the headers. Check each context item against [Appendix B](#appendix-b-retrieval-contract) and inspect its evidence through `GET /v1/memories/{memoryId}`. Compare the HTTP response with the schema and examples from `/swagger.json`.
+- Honor validity and request filters. Exclude archived, superseded, and deleted memories even with `filters.includeConflicts=true`.
 - Apply current validity, default confidence, conflict exclusion, and warnings in the exact-scope profile. Expose the underlying records through the memory list.
-- Exclude suppressed memories from profiles, context text, IDs, and provenance in `exact` and `combined` mode, including with `filters.includeConflicts=true`. Suppress one member of an isolated conflict within or across scopes. Return the otherwise eligible member with `warnings: []`.
+- Exclude suppressed memories from profiles and `context` in `exact` and `combined` mode, including with `filters.includeConflicts=true`. Suppress one member of an isolated conflict within or across scopes. Return the otherwise eligible member with `warnings: []`.
 
 #### Conflict cases
 
@@ -607,15 +608,28 @@ The structured profile example in §9 can produce the following evidence record 
 4. Apply the effective confidence cutoff to all candidates, including blocked ones. A candidate that meets the cutoff is otherwise eligible. Return one `UNRESOLVED_MEMORY_CONFLICT` warning if at least one otherwise eligible memory belongs to an unresolved conflict for the request. Determine the warning before ranking and limits, with either value of `filters.includeConflicts`. If conflict exclusion removes all otherwise eligible memories, return empty context with the warning.
 5. Rank candidates allowed by the conflict and confidence rules by relevance, freshness, `confidence`, and `evidenceAuthority`. Use `importance` as the final tie-breaker in the order `high`, `medium`, `low`. Then apply `limits.maxMemories`.
 
-Return `status`, `requestId`, compact `context` text, `memoryIds`, `provenance`, and `warnings`. Only selected memories appear in context, IDs, and provenance. Each provenance entry carries its `memoryId` and current-version evidence, distinguishing [claim evidence](#appendix-a-example-memory) from evidence for corrected validity. Keep warning codes in `warnings`. The fallback and conflict warnings can appear together.
+Return `200 OK` with two fields. `context` lists the selected memories in ranked order. Each item contains `memoryId` and the stored `category`, `content`, `confidence`, and `sourceType` (`explicit`, `confirmed`, or `inferred`). `warnings` is an array of objects with a `code`. The fallback and conflict warnings can appear together. Read the request ID from the `X-Request-Id` header and use `GET /v1/memories/{memoryId}` for evidence and other memory details.
 
 ```json
 {
-  "status": "ok",
-  "requestId": "req_456",
-  "context": "",
-  "memoryIds": [],
-  "provenance": [],
+  "context": [
+    {
+      "memoryId": "mem_001",
+      "category": "preferences",
+      "content": "Prefers TypeScript for Atlas backend work",
+      "confidence": 0.99,
+      "sourceType": "explicit"
+    }
+  ],
+  "warnings": []
+}
+```
+
+When no memories are selected, return `context: []` with any warnings for the request.
+
+```json
+{
+  "context": [],
   "warnings": [{ "code": "UNRESOLVED_MEMORY_CONFLICT" }]
 }
 ```
