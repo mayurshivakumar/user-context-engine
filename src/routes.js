@@ -1,6 +1,6 @@
 import Joi from 'joi'
 import { DateTime } from 'luxon'
-import { payloadErrors } from './errors.js'
+import { EngineError, payloadErrors } from './errors.js'
 import { CATEGORIES, isTimeZone } from './extraction.js'
 import { DEFAULT_MAX_MEMORIES, DEFAULT_PAGE_LIMIT } from './retrieval.js'
 
@@ -149,7 +149,6 @@ const localPayloadErrors = payloadErrorResponses((description, error) => ({
 
 const providerErrors = {
   400: providerError(invalidInput.description, { code: 'BAD_REQUEST', message: 'Invalid request input' }),
-  ...payloadErrorResponses(providerError),
   500: providerError(serverFailure.description, { code: 'INTERNAL_ERROR', message: 'The engine could not complete the request' }),
   502: providerError('The model returned unusable data.', {
     code: 'UNUSABLE_MODEL_OUTPUT', message: 'OpenAI returned invalid JSON',
@@ -168,6 +167,7 @@ const providerErrors = {
     upstreamNull: { value: null },
   }),
 }
+const providerPayloadErrors = payloadErrorResponses(providerError)
 
 function docs(tag, description, responses) {
   return {
@@ -255,6 +255,25 @@ const contextPackage = Joi.object({
   warnings: [],
 })
 
+const profileSummary = Joi.object({
+  asOf: Joi.string().isoDate().pattern(/Z$/).required().description('UTC evaluation time of the profile snapshot.'),
+  summary: Joi.array().items(Joi.object({
+    text: text.required(),
+    memoryIds: Joi.array().items(memoryId).min(1).required(),
+  }).label('ProfileSummaryStatement')).required(),
+  warnings: Joi.array().items(Joi.object({
+    code: Joi.string().valid('UNRESOLVED_MEMORY_CONFLICT').required(),
+  }).label('ProfileWarning')).max(1).required(),
+}).label('ProfileSummary').example({
+  asOf: '2026-12-29T16:00:00.000Z',
+  summary: [
+    { text: 'Prefers TypeScript for the Atlas backend.', memoryIds: ['mem_101'] },
+    { text: 'The Atlas backend uses Hapi and PostgreSQL.', memoryIds: ['mem_102', 'mem_103'] },
+    { text: 'Prefers concise code examples.', memoryIds: ['mem_104'] },
+  ],
+  warnings: [],
+})
+
 const correctionFields = ['content', 'claim', 'validFrom', 'validUntil']
 const memoryPatch = Joi.object({
   content: text.example('Prefers TypeScript for the Atlas backend'),
@@ -271,7 +290,9 @@ const listQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(100).default(DEFAULT_PAGE_LIMIT),
   offset: Joi.number().integer().min(0).default(0),
 })
-const profileQuery = Joi.object({ applicationId })
+const profileQuery = Joi.object({
+  applicationId: applicationId.description('Selects the exact application scope. Omit for the user-level scope.'),
+})
 const emptyObject = Joi.object().length(0)
 const headersWithIdempotency = { headers: idempotencyHeaders }
 const jsonValidation = { options: { convert: false } }
@@ -297,6 +318,7 @@ export function createRoutes({ ingest, retrieval, mutations, getMemory }) {
         ...docs('Ingestion', 'Ingest conversation turns or profile fields', {
           201: { description: 'Event receipt with current profile fields for message events.', schema: ingestionResponse },
           ...providerErrors,
+          ...providerPayloadErrors,
           409: providerError('The key has a different payload, or the ingestion was invalidated by a user purge.', {
             code: 'INGESTION_INVALIDATED_BY_PURGE', message: 'A user purge invalidated this ingestion attempt.',
           }),
@@ -357,6 +379,7 @@ export function createRoutes({ ingest, retrieval, mutations, getMemory }) {
         ...docs('Memories', 'Correct or archive a memory', {
           200: { description: 'Updated memory with provenance and version history.', schema: memoryDetail },
           ...providerErrors,
+          ...providerPayloadErrors,
           404: providerError(notFound.description, { code: 'MEMORY_NOT_FOUND', message: 'The memory does not exist.' }),
           409: providerError('The correction would duplicate an active memory, the memory changed concurrently, or the idempotency key has a different payload.', {
             code: 'MEMORY_ALREADY_EXISTS', message: 'The correction would duplicate an active memory.',
@@ -370,7 +393,7 @@ export function createRoutes({ ingest, retrieval, mutations, getMemory }) {
     {
       method: 'POST', path: '/v1/memories/{memoryId}/suppress',
       options: {
-        ...docs('Memories', 'Suppress a memory in context and structured profiles', {
+        ...docs('Memories', 'Suppress a memory in context and profiles', {
           204: { description: 'Suppressed the memory or confirmed it was already suppressed.' },
           404: notFound,
           409: idempotencyConflict,
@@ -407,6 +430,50 @@ export function createRoutes({ ingest, retrieval, mutations, getMemory }) {
         }),
         validate: { params: userParams, query: profileQuery },
         handler: request => retrieval.profile(request.params.userId, { ...request.query, requestId: request.app.requestId }),
+      },
+    },
+    {
+      method: 'GET', path: '/v1/users/{userId}/profile/summary',
+      options: {
+        ...docs('Profile', 'Generate a cited profile summary for the exact scope', {
+          200: {
+            description: 'Cited statements and profile warnings at the reported evaluation time.',
+            schema: profileSummary,
+            headers: {
+              'Cache-Control': {
+                description: 'Prevents clients and intermediaries from storing the response.',
+                required: true,
+                schema: { type: 'string', enum: ['no-store'] },
+              },
+            },
+          },
+          ...providerErrors,
+          409: providerError('The profile summary inputs changed during generation. The request can be retried.', {
+            code: 'PROFILE_SUMMARY_INPUTS_CHANGED', message: 'Profile summary inputs changed during generation. Retry the request.',
+          }),
+          502: providerError('The model returned unusable summary data or invalid citations.', {
+            code: 'UNUSABLE_MODEL_OUTPUT', message: 'Each profile summary statement must cite one or more supplied memory IDs',
+          }),
+        }),
+        ext: {
+          onPreAuth: {
+            method(request, h) {
+              // Hapi sends HEAD requests to GET routes by default.
+              if (request.method === 'head') {
+                return h.response().code(405).header('Allow', 'GET').takeover()
+              }
+              return h.continue
+            },
+          },
+        },
+        validate: { params: userParams, query: profileQuery },
+        handler: async (request, h) => {
+          if (Number(request.headers['content-length']) > 0 || request.headers['transfer-encoding'] !== undefined) {
+            throw new EngineError(400, 'BAD_REQUEST', 'Invalid request input')
+          }
+          const profile = await retrieval.profileSummary(request.params.userId, request.query)
+          return h.response(profile).header('Cache-Control', 'no-store')
+        },
       },
     },
   ]

@@ -1,6 +1,6 @@
 # User Context Engine
 
-User Context Engine extracts and stores user memories with source evidence, then retrieves relevant context for an integrating application. The application owns the final model call. The local P0 implements the REST contract and retrieval rules in the [PRD](user_context_engine_prd.md).
+User Context Engine extracts and stores user memories with source evidence, then retrieves relevant context for an integrating application. The application owns the final model call. The local API also serves structured profiles and on-demand summaries. [PRD](user_context_engine_prd.md)
 
 [Architecture and request journeys](https://mayurshivakumar.github.io/user-context-engine/)
 
@@ -18,7 +18,7 @@ npm start
 
 Hapi runs on the laptop and PostgreSQL with pgvector runs in Docker. Both bind to `127.0.0.1`. The API trusts local callers with access to all user and application scopes.
 
-Once Hapi logs its `listening` event, try the nine API operations in [Swagger UI](http://127.0.0.1:3000/) or inspect the [OpenAPI JSON](http://127.0.0.1:3000/swagger.json).
+Once Hapi logs its `listening` event, try the API operations or inspect their schemas and examples. [Swagger UI](http://127.0.0.1:3000/) · [OpenAPI JSON](http://127.0.0.1:3000/swagger.json)
 
 ### Verify without an OpenAI key
 
@@ -83,9 +83,9 @@ When upgrading from schema version 1, stop any Hapi processes using the database
 
 Hapi requires `MODEL_PROVIDER=openai`, `OPENAI_TEXT_MODEL`, and `OPENAI_EMBEDDING_MODEL`. A new `.env` copied from `.env.example` includes these settings. In an existing `.env`, add the provider setting, rename `OPENAI_EXTRACTION_MODEL` to `OPENAI_TEXT_MODEL` if present, and fill any missing model values from `.env.example`. Restart Hapi after changing `.env`.
 
-With a blank OpenAI key, Swagger and memory inspection are available, model-dependent writes return `503 OPENAI_NOT_CONFIGURED`, and retrieval falls back to structured search with `SEMANTIC_SEARCH_UNAVAILABLE`.
+With a blank OpenAI key, Swagger, memory inspection, and empty profile summaries are available. Model-dependent writes and summaries with eligible memories return `503 OPENAI_NOT_CONFIGURED`. Retrieval falls back to structured search with `SEMANTIC_SEARCH_UNAVAILABLE`.
 
-Memory extraction, sample answers, benchmark answers, and grading all use `OPENAI_TEXT_MODEL` with strict Structured Outputs and `store: false` on the OpenAI Responses API. Leave `OPENAI_REASONING_EFFORT` blank to use OpenAI’s default for the model. A configured effort applies to all of these calls. Choose a model that supports Structured Outputs and any effort you set. Choose an `OPENAI_EMBEDDING_MODEL` that supports 1,536 dimensions. OpenAI applies separate data retention controls to what it receives. [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
+Memory extraction, profile summaries, sample answers, benchmark answers, and grading all use `OPENAI_TEXT_MODEL` with strict Structured Outputs and `store: false` on the OpenAI Responses API. Leave `OPENAI_REASONING_EFFORT` blank to use OpenAI’s default for the model. A configured effort applies to all of these calls. Choose a model that supports Structured Outputs and any effort you set. Choose an `OPENAI_EMBEDDING_MODEL` that supports 1,536 dimensions. OpenAI applies separate data retention controls to what it receives. [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
 
 ## Debug in VS Code
 
@@ -103,6 +103,7 @@ To see API response bodies in the terminal logs, set `LOG_RESPONSE_BODY=true` in
 - To correct or reaffirm a claim, `PATCH /v1/memories/{memoryId}` accepts `claim` and `content` together. To correct dates, supply `validFrom`, `validUntil`, or both. A `null` `validUntil` clears the original end. An overlapping equivalent active memory returns `409 MEMORY_ALREADY_EXISTS` with its ID in `error.details.existingMemoryId`. Send `{ "status": "archived" }` to archive a memory.
 - `POST /v1/context/retrieve` returns a ranked `context` array and `warnings`. Use each item's `content` in the answer prompt and its `memoryId` to look up evidence through `GET /v1/memories/{memoryId}`.
 - Retrieval defaults to exact scope, 10 memories, and the configured confidence cutoff of `0.80`. `combined` adds the user's top-level scope when `applicationId` is supplied. Conflict warnings are determined before ranking and limits. The profile uses the exact scope and the default eligibility rules.
+- `GET /v1/users/{userId}/profile/summary` generates cited statements for the exact scope. Omit `applicationId` for the user-level scope. A successful response includes UTC `asOf`, `summary`, `warnings`, and `Cache-Control: no-store`. Retry a `409 PROFILE_SUMMARY_INPUTS_CHANGED` by issuing a fresh GET. [Profile summary contract](user_context_engine_prd.md#profile-summary)
 - Responses carry `X-Request-Id`. Engine errors use `{ "error": { "code": "…", "message": "…" } }`, with details when applicable. A refused, incomplete, or invalid extraction returns `502 UNUSABLE_MODEL_OUTPUT`. Upstream JSON errors carry the provider's status and body. Use the request ID to correlate metadata in server logs.
 
 Timeline reconciliation applies when an affected scope is written. For a record created by an earlier build, inspect its evidence and validity through the detail endpoint. Use a correction for a known validity window, or ingest the original supporting input with a new idempotency key if it needs to be captured for a different period.

@@ -25,6 +25,8 @@ Run `npm run lint` and `npm test` against the local Compose database. Use determ
 
 For retrieval changes, verify the response shape, candidate filters, and warnings against Appendix B. Check the sample integration and benchmark when changing the retrieval response. For evaluation changes, follow PRD §11 using synthetic or de-identified conversations, test the runner with deterministic fixtures, and run `npm run benchmark:check`.
 
+When profile eligibility changes, check the structured profile, generated ingestion `profileFields`, and profile summary inputs. For summary changes, test eligibility across the full scope before the model input cap and recheck the inputs in a fresh snapshot after generation.
+
 ## Commits and pull requests
 
 Start commit subjects with an imperative verb, as in `Refine retrieval workflow and conflict handling in Product Requirements Document`. In pull requests, summarize the behavior or decision affected, record how you verified the change, and link relevant PRD sections, decision records, or issues.

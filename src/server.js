@@ -100,6 +100,20 @@ function documentSchemaConstraints({ paths, components }) {
       conflict: { value: { context: [], warnings: [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }] } },
     }
   }
+  const summaryResponse = paths['/v1/users/{userId}/profile/summary']?.get?.responses[200]?.content?.['application/json']
+  if (summaryResponse) {
+    const profileSummary = resolveSchema(summaryResponse.schema)
+    const statement = resolveSchema(resolveSchema(profileSummary.properties.summary).items)
+    const warning = resolveSchema(resolveSchema(profileSummary.properties.warnings).items)
+    for (const schema of [profileSummary, statement, warning]) schema.additionalProperties = false
+    profileSummary.properties.asOf.format = 'date-time'
+    summaryResponse.examples = {
+      populated: { value: profileSummary.example },
+      conflict: { value: {
+        asOf: profileSummary.example.asOf, summary: [], warnings: [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }],
+      } },
+    }
+  }
   if (schemas.MemoryPatch) {
     schemas.MemoryPatch.oneOf = [
       { required: ['status'], maxProperties: 1 },

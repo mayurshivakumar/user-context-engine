@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "User Context Engine",
-    "description": "Nine P0 operations of the User Context Engine POC. Start the service locally (default http://127.0.0.1:3000) and adjust the collection variables as needed. The Ingest events request stores the first returned memory ID in the memoryId variable.",
+    "description": "REST requests for the User Context Engine POC. Start the service locally (default http://127.0.0.1:3000) and adjust the collection variables as needed. The Ingest events request stores the first returned memory ID in the memoryId variable.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -115,6 +115,20 @@
           "path": ["v1", "users", "{{userId}}", "profile"],
           "query": [{ "key": "applicationId", "value": "{{applicationId}}" }]
         }
+      }
+    },
+    {
+      "name": "Generate profile summary",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/v1/users/{{userId}}/profile/summary?applicationId={{applicationId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["v1", "users", "{{userId}}", "profile", "summary"],
+          "query": [{ "key": "applicationId", "value": "{{applicationId}}" }]
+        },
+        "description": "Generate a cited summary of the exact scope. Disable `applicationId` to select the user-level scope."
       }
     },
     {

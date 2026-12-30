@@ -56,13 +56,18 @@
           <dd><a href="#retrieval"><code>POST /v1/context/retrieve</code></a></dd>
           <dd>Get ranked context and warnings for a new question.</dd>
         </div>
+        <div>
+          <dt>Summarize</dt>
+          <dd><a href="#profile-summary"><code>GET /v1/users/{userId}/profile/summary</code></a></dd>
+          <dd>Show the current profile as statements that cite supporting memories.</dd>
+        </div>
       </dl>
     </section>
 
     <section id="architecture" aria-labelledby="architecture-title">
       <div class="section-heading">
         <h2 id="architecture-title">Architecture</h2>
-        <p>The local Node.js service exposes a Hapi REST API. PostgreSQL with pgvector runs in Docker and stores claims, source evidence, and embeddings. OpenAI provides structured claim extraction and embeddings for memories and queries.</p>
+        <p>The local Node.js service exposes a Hapi REST API. PostgreSQL with pgvector runs in Docker and stores claims, source evidence, and embeddings. OpenAI extracts structured claims, creates embeddings for memories and queries, and generates cited profile summaries.</p>
       </div>
 
       <figure class="diagram">
@@ -81,7 +86,7 @@
     <section id="request-journeys" aria-labelledby="journeys-title">
       <div class="section-heading">
         <h2 id="journeys-title">Request journeys</h2>
-        <p>In the Atlas sample, a user confirms a TypeScript preference and says they use PostgreSQL. A later request retrieves those facts for a backend recommendation.</p>
+        <p>In the Atlas sample, a user confirms a TypeScript preference and says they use PostgreSQL. The application can retrieve those facts for a backend recommendation or include them in a cited summary of the current profile.</p>
       </div>
 
       <article id="events" class="journey" aria-labelledby="events-title">
@@ -148,6 +153,41 @@
         <p>Retrieval withholds both sides of an unresolved conflict by default. It emits <code>UNRESOLVED_MEMORY_CONFLICT</code> if either side meets the confidence cutoff, even when <code>filters.includeConflicts</code> lifts the exclusion.</p>
         <p class="links"><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/src/retrieval.js">Retrieval source</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0001-compare-structured-memory-claims.md">Claim comparison</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/docs/adr/0003-expand-retrieval-candidates-for-conflicts.md">Conflict candidate expansion</a></p>
       </article>
+
+      <article id="profile-summary" class="journey" aria-labelledby="profile-summary-title">
+        <div class="journey-heading">
+          <div>
+            <h3 id="profile-summary-title">Summarize a profile</h3>
+            <p class="endpoint"><code>GET /v1/users/{userId}/profile/summary</code></p>
+            <p>The engine checks validity, suppression, confidence, and conflicts across the full scope. It ranks eligible memories by importance and sends up to 20 to the text model. Each statement cites its supporting memories.</p>
+          </div>
+          <dl class="request-facts">
+            <div>
+              <dt>Scope</dt>
+              <dd>Supply <code>applicationId</code> to select that exact application scope for the user. Omit it for the user-level scope.</dd>
+            </div>
+            <div>
+              <dt>Response</dt>
+              <dd><code>200</code> with <code>summary</code>, <code>warnings</code>, and the UTC evaluation time <code>asOf</code>. The response uses <code>Cache-Control: no-store</code>.</dd>
+            </div>
+          </dl>
+        </div>
+
+        <p>Request the Atlas profile summary with <code>GET /v1/users/usr_123/profile/summary?applicationId=app_ide_assistant</code>.</p>
+        <pre tabindex="0" aria-label="Example Atlas profile summary response"><code>{
+  "asOf": "2026-12-29T16:00:00.000Z",
+  "summary": [
+    {
+      "text": "Prefers TypeScript for the Atlas backend and uses PostgreSQL for its database.",
+      "memoryIds": ["mem_101", "mem_102"]
+    }
+  ],
+  "warnings": []
+}</code></pre>
+        <p>Look up each cited ID with <code>GET /v1/memories/{memoryId}</code> to inspect the supporting evidence.</p>
+        <p>If no memories qualify, the engine skips the model call and returns an empty <code>summary</code> and any conflict warnings. After generation, the engine rechecks the inputs. If they changed, it returns <code>409 PROFILE_SUMMARY_INPUTS_CHANGED</code>. Retry with a fresh GET.</p>
+        <p class="links"><a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/user_context_engine_prd.md#profile-summary">Profile summary contract</a> <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/src/retrieval.js">Profile summary implementation</a></p>
+      </article>
     </section>
 
     <section id="memory-controls" aria-labelledby="controls-title">
@@ -182,7 +222,7 @@ npm run db:migrate
 npm start</code></pre>
         <div>
           <p>Open Swagger at <code>http://127.0.0.1:3000/</code> once Hapi is listening. With a blank OpenAI key, you can inspect memories and try structured retrieval.</p>
-          <p>For the full Atlas flow, set <code>OPENAI_API_KEY</code> in <code>.env</code>, restart Hapi, and run <code>npm run smoke:openai</code> in a second terminal.</p>
+          <p>Set <code>OPENAI_API_KEY</code> in <code>.env</code> and restart Hapi to enable model calls. Request a scope with eligible memories to generate a populated profile summary. To try Atlas ingestion and retrieval, run <code>npm run smoke:openai</code> in a second terminal.</p>
           <a href="https://github.com/mayurshivakumar/user-context-engine/blob/main/README.md#quickstart">README quickstart and verification <span aria-hidden="true">↗</span></a>
         </div>
       </div>

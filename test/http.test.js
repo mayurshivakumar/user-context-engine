@@ -29,7 +29,7 @@ async function startServer(t, overrides) {
   return server
 }
 
-test('Swagger serves its interactive UI and documents all P0 endpoints', async t => {
+test('Swagger serves its interactive UI and documents all API endpoints', async t => {
   const server = await startServer(t)
   const page = await server.inject('/')
   assert.equal(page.statusCode, 200)
@@ -49,6 +49,7 @@ test('Swagger serves its interactive UI and documents all P0 endpoints', async t
     ['/v1/memories/{memoryId}', 'delete', '204'],
     ['/v1/memories/{memoryId}/suppress', 'post', '204'],
     ['/v1/users/{userId}/profile', 'get', '200'],
+    ['/v1/users/{userId}/profile/summary', 'get', '200'],
   ]
   for (const [path, method, successStatus, hasBody] of operations) {
     const operation = paths[path][method]
@@ -91,6 +92,101 @@ test('Swagger serves its interactive UI and documents all P0 endpoints', async t
   assert.equal(filtered.statusCode, 200)
   assert.match(filtered.result.openapi, /^3\.0\./)
   assert.deepEqual(filtered.result.paths, {})
+})
+
+test('Swagger matches the profile summary GET route, query and cited response examples', async t => {
+  const asOf = '2026-12-29T16:00:00.000Z'
+  const populated = { asOf, summary: [
+    { text: 'Prefers TypeScript for the Atlas backend.', memoryIds: ['mem_101'] },
+    { text: 'The Atlas backend uses Hapi and PostgreSQL.', memoryIds: ['mem_102', 'mem_103'] },
+    { text: 'Prefers concise code examples.', memoryIds: ['mem_104'] },
+  ], warnings: [] }
+  const conflict = { asOf, summary: [], warnings: [{ code: 'UNRESOLVED_MEMORY_CONFLICT' }] }
+  const calls = []
+  const server = await startServer(t, { retrieval: {
+    async profileSummary(userId, query) {
+      calls.push({ userId, ...query })
+      return query.applicationId ? populated : conflict
+    },
+  } })
+  const swagger = await server.inject('/swagger.json?tags=Profile')
+  assert.equal(swagger.statusCode, 200)
+  const { paths, components: { schemas } } = swagger.result
+  const resolve = schema => schema.$ref ? schemas[schema.$ref.split('/').at(-1)] : schema
+  const operation = paths['/v1/users/{userId}/profile/summary'].get
+  assert.equal(operation.requestBody, undefined)
+  assert.deepEqual(operation.parameters.map(({ name, in: location, required }) => [name, location, !!required]), [
+    ['userId', 'path', true], ['applicationId', 'query', false],
+  ])
+  const [{ schema: user }, { schema: application }] = operation.parameters
+  assert.equal(application.type, 'string')
+  assert.equal(application.pattern, '\\S')
+  assert.equal(application.example, 'app_ide_assistant')
+
+  const successResponse = operation.responses[200]
+  const { schema, examples } = successResponse.content['application/json']
+  const summary = resolve(schema)
+  const statements = resolve(summary.properties.summary)
+  const statement = resolve(statements.items)
+  const ids = resolve(statement.properties.memoryIds)
+  const warnings = resolve(summary.properties.warnings)
+  const warning = resolve(warnings.items)
+  for (const [object, fields] of [[summary, ['asOf', 'summary', 'warnings']], [statement, ['text', 'memoryIds']], [warning, ['code']]]) {
+    assert.equal(object.additionalProperties, false)
+    assert.deepEqual(object.required, fields)
+    assert.deepEqual(Object.keys(object.properties), fields)
+  }
+  assert.equal(summary.properties.asOf.format, 'date-time')
+  assert.equal(summary.properties.asOf.pattern, 'Z$')
+  assert.equal(statements.type, 'array')
+  assert.equal(statement.properties.text.pattern, '\\S')
+  assert.equal(ids.type, 'array')
+  assert.equal(ids.minItems, 1)
+  assert.equal(resolve(ids.items).type, 'string')
+  assert.equal(warnings.type, 'array')
+  assert.equal(warnings.maxItems, 1)
+  assert.deepEqual(resolve(warning.properties.code).enum, ['UNRESOLVED_MEMORY_CONFLICT'])
+  const cacheControl = successResponse.headers['Cache-Control']
+  assert.equal(cacheControl.required, true)
+  assert.deepEqual(cacheControl.schema.enum, ['no-store'])
+  assert.deepEqual(examples.populated.value, summary.example)
+
+  const route = `/v1/users/${user.example}/profile/summary`
+  for (const [url, example] of [[`${route}?applicationId=${application.example}`, examples.populated], [route, examples.conflict]]) {
+    const response = await server.inject(url)
+    assert.equal(response.statusCode, 200)
+    assert.equal(response.headers['cache-control'], cacheControl.schema.enum[0])
+    assert.deepEqual(response.result, example.value)
+  }
+  for (const url of [`${route}?applicationId=%20`, `${route}?applicationId=a&applicationId=b`, `${route}?extra=true`]) {
+    const rejected = await server.inject(url)
+    assert.equal(rejected.statusCode, 400, url)
+  }
+  const withBody = await server.inject({ method: 'GET', url: route, payload: { applicationId: application.example } })
+  assert.equal(withBody.statusCode, 400)
+  assert.deepEqual(calls, [{ userId: user.example, applicationId: application.example }, { userId: user.example }])
+  for (const [status, code] of [[409, 'PROFILE_SUMMARY_INPUTS_CHANGED'], [502, 'UNUSABLE_MODEL_OUTPUT']]) {
+    const json = operation.responses[status].content['application/json']
+    assert.deepEqual(json.schema, {})
+    assert.equal(json.examples.engineError.value.error.code, code)
+  }
+})
+
+test('the profile summary route rejects HEAD before generating a summary', async t => {
+  let summaryCalls = 0
+  const server = await startServer(t, { retrieval: {
+    async profileSummary() {
+      summaryCalls++
+      return { summary: [], warnings: [] }
+    },
+  } })
+  const response = await server.inject({
+    method: 'HEAD', url: '/v1/users/usr_route/profile/summary?applicationId=app_ide_assistant',
+  })
+  assert.equal(response.statusCode, 405)
+  assert.equal(response.headers.allow, 'GET')
+  assert.equal(response.payload, '')
+  assert.equal(summaryCalls, 0)
 })
 
 test('Swagger documents closed retrieval objects and string-or-null claim qualifiers', async t => {
@@ -171,10 +267,12 @@ test('Swagger documents closed retrieval objects and string-or-null claim qualif
   }
 })
 
-test('Swagger documents transport errors and retains upstream passthrough for ingestion and PATCH', async t => {
+test('Swagger documents transport errors and preserves model-dependent routes’ upstream errors', async t => {
   let upstreamError
   const failUpstream = async () => { throw upstreamError }
-  const server = await startServer(t, { ingest: failUpstream, mutations: { patch: failUpstream } })
+  const server = await startServer(t, {
+    ingest: failUpstream, mutations: { patch: failUpstream }, retrieval: { profileSummary: failUpstream },
+  })
   const { result: { paths } } = await server.inject('/swagger.json')
   const operations = [
     ['/v1/events', 'post'],
@@ -212,6 +310,7 @@ test('Swagger documents transport errors and retains upstream passthrough for in
   for (const [method, url, payload] of [
     ['POST', '/v1/events', ingestionPayload],
     ['PATCH', '/v1/memories/mem_route', { status: 'archived' }],
+    ['GET', '/v1/users/usr_route/profile/summary'],
   ]) {
     for (const [status, body] of [[413, ['provider payload limit']], [415, null]]) {
       upstreamError = new UpstreamError(status, { body, retryAfter: '3' })

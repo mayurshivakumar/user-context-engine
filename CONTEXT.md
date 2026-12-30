@@ -80,6 +80,10 @@ A **Claim** that takes over for an older claim at the **Effective time** of a tr
 
 A derived view of the memories eligible to represent current knowledge about a user in one scope.
 
+**Profile summary**
+
+Concise statements about the current **Profile**, each citing the memories that support it.
+
 **Unresolved memory conflict**
 
 A disagreement between memories for which the evidence does not establish which assertion should take precedence.

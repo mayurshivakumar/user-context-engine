@@ -1,6 +1,6 @@
 # User Context Engine — Product Requirements Document
 
-**Version:** 1.6\
+**Version:** 1.7\
 **Date:** December 15, 2026\
 **Status:** Proposed for proof of concept (POC)\
 **Repository:** `user-context-engine`
@@ -11,7 +11,8 @@ User Context Engine turns user interactions into an evolving, structured profile
 
 1. **Ingest memories.** Send conversation turns or profile fields to `POST /v1/events`. The engine extracts durable claims, reconciles them with existing memories, and returns the event and memory IDs after commit.
 2. **Retrieve context.** Send a later question to `POST /v1/context/retrieve`. The engine returns ranked memory summaries and warnings. The application uses the context in its own model call.
-3. **Manage memories.** Inspect a memory's evidence, correct it, or suppress, archive, or delete it. A local operator can purge a user's memory across all scopes.
+3. **Summarize a profile.** Request concise statements with citations to current memories in one scope.
+4. **Manage memories.** Inspect a memory's evidence, correct it, or suppress, archive, or delete it. A local operator can purge a user's memory across all scopes.
 
 See the [API contract](#9-rest-api) for integration, the [benchmark](#11-evaluation-and-metrics) for quality targets, and the [acceptance criteria](#12-acceptance-criteria) for expected behavior.
 
@@ -68,6 +69,12 @@ A **memory** is a normalized durable item. A **profile** is a derived view of cu
 2. Search the selected scopes and expand matches. Filter candidates, evaluate conflicts and confidence, determine warnings, then rank and limit results. See [Appendix B](#appendix-b-retrieval-contract).
 3. Return the ranked `context` array and `warnings` for the application to use in its model request. Use `memoryId` to inspect a memory's evidence when needed.
 
+### Summarize a profile
+
+1. Read the eligible profile and its warnings in a read-only snapshot of the exact scope.
+2. Close the snapshot, then use the configured text model to generate cited statements from a bounded selection of eligible memories. Return an empty summary immediately when the selection is empty.
+3. Reevaluate the selection in a fresh snapshot. Return the draft if its inputs still match. See the [profile summary contract](#profile-summary) for the response and retry behavior.
+
 ### Correct or forget
 
 The [REST API](#9-rest-api) exposes evidence and supports corrections, suppression, archiving, and deletion. A correction creates a version. [Individual deletion](#memory-correction-and-deletion) removes the memory and related data atomically. A local operator can [purge](#user-wide-memory-deletion) engine-owned memory data for a user across all scopes in one operation.
@@ -89,11 +96,12 @@ P0 is required for the POC, P1 is for the next increment, and P2 is for later wo
 | FR-009 | Confidence and authority | P0 | Store `sourceType`, `confidence`, and `evidenceAuthority`. Apply a [configurable retrieval cutoff](#retrieval-options) with a per-request override. |
 | FR-011 | Retrieval | P0 | Combine semantic and structured search with filtering and ranking. |
 | FR-013 | Inspection | P0 | List, search, and read memories with source, status, suppression state, and `importance`. |
-| FR-014 | Memory management | P0 | Correct, suppress, archive, and delete memories through REST. Exclude suppressed memories from context and structured profiles. Support atomic [user-wide purge](#user-wide-memory-deletion). |
+| FR-014 | Memory management | P0 | Correct, suppress, archive, and delete memories through REST. Exclude suppressed memories from context and profiles. Support atomic [user-wide purge](#user-wide-memory-deletion). |
 | FR-019 | Idempotency | P0 | Support key-backed replay for ingestion and individual memory mutations. Each user-wide purge acts on current data. |
 | FR-022 | Memory review | P1 | Let users review stored low-confidence or conflicting memories after ingestion. |
-| FR-024 | Profile summaries | P1 | Generate refreshable human-readable summaries. |
+| FR-024 | Profile summaries | P1 | Generate a fresh, cited [profile summary](#profile-summary) on demand for the exact scope. Confirm the model inputs still match before returning the summary. |
 | FR-026 | Relationships | P2 | Represent relationships among projects, decisions, people and events. |
+| FR-027 | Server-side profile summary caching | P2 | Reuse generated summaries while preserving the [profile summary freshness rules](#profile-summary). |
 
 ## 8. Data model
 
@@ -191,9 +199,10 @@ Ingestion and individual memory mutations support idempotency keys scoped to ope
 | `DELETE /v1/users/{userId}/memories` | Purge all memory data for the user across scopes |
 | `GET /v1/memories/{memoryId}` | Read memory and provenance |
 | `PATCH /v1/memories/{memoryId}` | Correct a memory and record a version, or archive a memory |
-| `POST /v1/memories/{memoryId}/suppress` | Suppress a memory in future context and structured profiles |
+| `POST /v1/memories/{memoryId}/suppress` | Suppress a memory in future context and profiles |
 | `DELETE /v1/memories/{memoryId}` | Delete memory and derived data |
 | `GET /v1/users/{userId}/profile` | Read the structured profile for the requested scope |
+| `GET /v1/users/{userId}/profile/summary` | Generate a cited profile summary for the requested scope |
 
 ### Ingestion request
 
@@ -356,6 +365,44 @@ Preserve source event metadata and ingestion idempotency records. Replay the ori
 
 `GET /v1/users/{userId}/profile` uses active, currently valid, unsuppressed memories in the exact scope. Apply the configured default confidence cutoff and [default conflict exclusion and warnings](#appendix-b-retrieval-contract). Inspect the underlying records through the memory list.
 
+### Profile summary
+
+`GET /v1/users/{userId}/profile/summary` has no request body. Omit `applicationId` for the user-level scope or supply it to select that application's scope for the user.
+
+`HEAD` returns a bodyless `405 Method Not Allowed` with `Allow: GET` before reading the profile or calling the model.
+
+```http
+GET /v1/users/usr_123/profile/summary?applicationId=app_ide_assistant
+```
+
+Apply [structured profile eligibility](#structured-profile) to the full scope, including conflict exclusion and warnings, before selecting up to 20 memories. Rank by descending `importance`, `observedAt`, `confidence`, and `evidenceAuthority` precedence, then ascending memory ID. Importance gives standing preferences, active projects, goals, and constraints priority.
+
+For a nonempty selection, make one fresh `OPENAI_TEXT_MODEL` call with Structured Outputs and `store: false`. Send the selected memory IDs, categories, normalized content, claims with qualifiers, and source types. The model treats those fields as data, generates one or more statements, and preserves claim qualifiers in the prose. Each statement cites every memory it needs for support. The engine checks that each statement cites at least one ID and that every ID was in the selected inputs. Unusable output returns `502 UNUSABLE_MODEL_OUTPUT`. Apply the same [OpenAI error mapping as ingestion](#ingestion-failures-and-retries).
+
+After generation, evaluate the same scope in a new read-only snapshot using the current clock. Compare the ordered memory IDs and all fields sent to the model. A correction can change those fields under the same ID, and a scheduled replacement can take effect without a write. If the inputs changed, discard the draft and return `409 PROFILE_SUMMARY_INPUTS_CHANGED` in the standard engine error body. The caller can retry the GET to generate a fresh summary. Server-side summary caching is P2.
+
+Return `200 OK` with `Cache-Control: no-store`. The `asOf` field is the confirming snapshot's evaluation time in UTC, and `warnings` come from that snapshot. An empty selection skips the model and returns an empty `summary` with the initial snapshot's `asOf` and `warnings`.
+
+```json
+{
+  "asOf": "2026-12-29T16:00:00.000Z",
+  "summary": [
+    { "text": "Prefers TypeScript for the Atlas backend.", "memoryIds": ["mem_101"] },
+    { "text": "The Atlas backend uses Hapi and PostgreSQL.", "memoryIds": ["mem_102", "mem_103"] },
+    { "text": "Prefers concise code examples.", "memoryIds": ["mem_104"] }
+  ],
+  "warnings": []
+}
+```
+
+```json
+{
+  "asOf": "2026-12-29T16:00:00.000Z",
+  "summary": [],
+  "warnings": [{ "code": "UNRESOLVED_MEMORY_CONFLICT" }]
+}
+```
+
 ### User-wide memory deletion
 
 `DELETE /v1/users/{userId}/memories` lets a local operator purge all scopes in one transaction. Remove the user's engine-owned memories, evidence, versions, embeddings and derived index entries, conflicts, event metadata, and idempotency records. Return `204 No Content` after commit, including for repeated calls with no data. Return `400 Bad Request` if the request includes `applicationId`.
@@ -376,7 +423,7 @@ Set `MODEL_PROVIDER=openai` and configure OpenAI credentials separately from the
 
 | Model setting | Use |
 |---|---|
-| `OPENAI_TEXT_MODEL` | Structured Outputs for extraction, sample answers, benchmark answers, and grading |
+| `OPENAI_TEXT_MODEL` | Structured Outputs for extraction, profile summaries, sample answers, benchmark answers, and grading |
 | `OPENAI_REASONING_EFFORT` | Leave blank for the model's OpenAI default. A configured effort applies to all text calls. |
 | `OPENAI_EMBEDDING_MODEL` | 1,536-dimensional memory and query embeddings |
 
@@ -489,6 +536,15 @@ Run each case within one scope and across user and application scopes in `combin
 | Both scores below cutoff | Empty | Empty | `[]` |
 | Both meet cutoff with `limits.maxMemories=1` | Empty | Higher-ranked memory | Conflict warning |
 | Same cutoff and limit, plus a conflict-free candidate ranked above both members | Conflict-free memory | Conflict-free memory | Conflict warning |
+
+### Profile summaries
+
+- Request the user-level and an application-level summary. Verify that each model input contains only eligible memories in the requested scope, isolated from any other scope or user. With more than 20 eligible memories, check the importance order, stable tie-breaks, and full-scope conflict warnings.
+- Verify that `HEAD` returns `405 Method Not Allowed` with `Allow: GET` and an empty body. Make zero model calls.
+- An empty selection returns `200 OK` with `summary: []`, the evaluation time, and any conflict warning. Make zero model calls. For five identical requests with a nonempty selection, make five model calls. Check `Cache-Control: no-store` on both populated and empty responses.
+- Preserve qualifiers in prose and cite all supporting IDs in a statement that combines memories. Reject unusable output and any missing or out-of-selection citation with `502 UNUSABLE_MODEL_OUTPUT`.
+- Pause generation, then suppress a selected memory, purge the user, correct a selected memory under the same ID, or advance the clock through a scheduled replacement in separate cases. Each changed selection returns `409 PROFILE_SUMMARY_INPUTS_CHANGED` without exposing the draft. When inputs still match, return the confirming snapshot's warnings and time.
+- Compare the GET route, optional `applicationId` query parameter, headers, response schemas, and examples in `/swagger.json` with HTTP behavior. Verify the configured text model, Structured Outputs, and error mapping with a loopback provider fixture.
 
 ### Memory controls and purges
 

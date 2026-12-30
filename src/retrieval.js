@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { compareClaims, comparisonKey } from './claims.js'
+import { EngineError, unusableOutput } from './errors.js'
 import { validateEmbeddings } from './extraction.js'
 
 export const DEFAULT_MIN_CONFIDENCE = 0.8
@@ -7,6 +9,7 @@ export const DEFAULT_MAX_MEMORIES = 10
 export const DEFAULT_PAGE_LIMIT = 25
 
 const MIN_SEMANTIC_SIMILARITY = 0.2
+const MAX_PROFILE_SUMMARY_MEMORIES = 20
 const AUTHORITY = { correction: 3, explicit: 2, inferred: 1 }
 const IMPORTANCE = { high: 3, medium: 2, low: 1 }
 const STOP_WORDS = new Set([
@@ -115,9 +118,9 @@ export async function readEligibleProfile(reader, { userId, applicationId }, now
   return eligibleMemories(candidates, conflicts, minConfidence, false)
 }
 
-function rankMemories(memories, relevance = new Map()) {
+function rankMemories(memories, score = () => 0) {
   return [...memories].sort((left, right) => (
-    (relevance.get(right.id) ?? 0) - (relevance.get(left.id) ?? 0)
+    score(right) - score(left)
     || Date.parse(right.observedAt) - Date.parse(left.observedAt)
     || right.confidence - left.confidence
     || AUTHORITY[right.evidenceAuthority] - AUTHORITY[left.evidenceAuthority]
@@ -175,7 +178,7 @@ export function createRetrieval({
     const { eligible, warnings } = eligibleMemories(candidates, conflicts, cutoff, filters.includeConflicts)
     await observeRetrieval?.({ requestId, candidates, conflicts, cutoff, eligibleIds: eligible.map(({ id }) => id) })
     if (!embedding) warnings.unshift({ code: 'SEMANTIC_SEARCH_UNAVAILABLE' })
-    const selected = rankMemories(eligible, relevance).slice(0, maxMemories)
+    const selected = rankMemories(eligible, memory => relevance.get(memory.id) ?? 0).slice(0, maxMemories)
 
     return {
       context: selected.map(({ id, category, content, confidence, sourceType }) => ({
@@ -193,16 +196,48 @@ export function createRetrieval({
     })
   }
 
+  async function readProfileSummaryInputs(scope) {
+    return store.snapshot(async reader => {
+      const now = new Date(clock())
+      const { eligible, warnings } = await readEligibleProfile(reader, scope, now, minConfidence)
+      const memories = rankMemories(eligible, memory => IMPORTANCE[memory.importance])
+        .slice(0, MAX_PROFILE_SUMMARY_MEMORIES)
+        .map(({ id, category, content, claim, sourceType }) => ({ id, category, content, claim, sourceType }))
+      return { asOf: now.toISOString(), memories, warnings }
+    })
+  }
+
+  async function profileSummary(userId, { applicationId } = {}) {
+    const scope = { userId, applicationId }
+    const initial = await readProfileSummaryInputs(scope)
+    if (initial.memories.length === 0) {
+      return { asOf: initial.asOf, summary: [], warnings: initial.warnings }
+    }
+
+    const { summary } = await provider.summarizeProfile(initial.memories)
+    const suppliedIds = new Set(initial.memories.map(({ id }) => id))
+    if (summary.some(({ memoryIds }) =>
+      !Array.isArray(memoryIds) || memoryIds.length === 0 || memoryIds.some(id => !suppliedIds.has(id)))) {
+      throw unusableOutput('Each profile summary statement must cite one or more supplied memory IDs')
+    }
+
+    const confirmed = await readProfileSummaryInputs(scope)
+    if (!isDeepStrictEqual(initial.memories, confirmed.memories)) {
+      throw new EngineError(409, 'PROFILE_SUMMARY_INPUTS_CHANGED', 'Profile summary inputs changed during generation. Retry the request.')
+    }
+    return { asOf: confirmed.asOf, summary, warnings: confirmed.warnings }
+  }
+
   async function list(userId, { applicationId, q, limit = DEFAULT_PAGE_LIMIT, offset = 0 } = {}) {
     const memories = await store.snapshot(reader => reader.listScope({ userId, applicationId }, new Date(clock())))
     const queryWords = q ? words(q) : undefined
     const relevance = new Map(memories.map(memory => [memory.id, queryWords ? structuredRelevance(queryWords, memory, true) : 0]))
     const matching = queryWords ? memories.filter(memory => relevance.get(memory.id) > 0) : memories
     return {
-      memories: rankMemories(matching, relevance).slice(offset, offset + limit),
+      memories: rankMemories(matching, memory => relevance.get(memory.id) ?? 0).slice(offset, offset + limit),
       limit, offset, total: matching.length,
     }
   }
 
-  return { retrieve, profile, list }
+  return { retrieve, profile, profileSummary, list }
 }
