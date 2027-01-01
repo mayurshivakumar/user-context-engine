@@ -26,26 +26,36 @@ On a fresh event, the engine validates citations and finishes model calls before
 
 ## Retrieve context
 
-The app sends a later question about which language and database to use for the Atlas backend to `POST /v1/context/retrieve`. The default `exact` mode searches the requested scope. When `applicationId` is supplied, `combined` adds the same user's user-level scope.
+The app sends a later question about which language and database to use for the Atlas backend to `POST /v1/context/retrieve`. With `applicationId`, the default `exact` mode searches the user's memories in that application. `combined` adds the same user's user-level scope. Omitting `applicationId` selects only the user-level scope in either mode.
 
 ```mermaid
 flowchart TD
   accTitle: Retrieve context for a question
-  accDescr: The engine searches the selected scopes, expands and filters matches, and checks conflicts and confidence before ranking eligible memories.
-  Scope["Select scopes"] -->|Embedding available| Hybrid["Structured and<br/>semantic search"]
-  Scope -->|Embedding failed| Fallback["Structured search<br/>Add fallback warning"]
-  Hybrid --> Expand["Add comparable<br/>memories"]
-  Fallback --> Expand
+  accDescr: Structured search always runs. When the query embedding succeeds, vector matches join the word matches. The engine expands and filters matches, checks conflicts and confidence, then ranks and limits the context. If embedding fails, the response includes a warning.
+  Request["Question and scope"] --> Scope["Select scopes"]
+  Scope --> Structured["Find word matches"]
+  Scope --> Embed{"Query embedding<br/>available?"}
+  Embed -->|Yes| Semantic["Find vector matches"]
+  Embed -->|No| Fallback["Add semantic<br/>search warning"]
+  Structured --> Expand["Merge matches and add<br/>comparable claims"]
+  Semantic --> Expand
   Expand --> Filter["Filter candidates"]
-  Filter --> Conflicts["Identify unresolved<br/>conflicts"]
-  Conflicts --> Eligibility["Check confidence<br/>and set warnings"]
+  Filter --> Conflicts["Identify unresolved conflicts"]
+  Conflicts --> Eligibility["Check confidence and<br/>set conflict warning"]
   Eligibility --> Rank["Rank and limit<br/>eligible memories"]
-  Rank --> Package["Return context<br/>package"]
+  Rank --> Package["Return context and warnings"]
+  Fallback -.-> Package
 ```
 
-Expansion can find the other side of a disagreement. The engine checks conflicts among memories that are active, currently valid, unsuppressed, and pass the category and inference filters. It withholds both sides of an unresolved conflict by default. Setting `filters.includeConflicts` to `true` lifts that block. If either side meets the confidence cutoff, the engine emits `UNRESOLVED_MEMORY_CONFLICT` before ranking and limits, with either setting. If query embedding fails, the structured search path adds `SEMANTIC_SEARCH_UNAVAILABLE`. [Retrieval contract](../user_context_engine_prd.md#appendix-b-retrieval-contract) · [Retrieval implementation](../src/retrieval.js)
+1. **Find matches.** Structured search measures what fraction of the distinct query words appear in a memory's content, topic, category, or claim fields, after removing common words. Any word overlap or a vector cosine similarity of at least `0.20` qualifies as a match. If query embedding fails, structured search continues and the response includes `SEMANTIC_SEARCH_UNAVAILABLE`.
+2. **Expand matches.** Bring in comparable memories with the same relationship and qualifiers, as well as saved conflict partners. This can surface a JavaScript requirement that missed both searches when the matches include a TypeScript requirement for the same backend.
+3. **Filter candidates.** Keep active, currently valid, unsuppressed memories. Apply `filters.categories` if supplied, and remove inferred memories when `filters.includeInferred` is `false`.
+4. **Check conflicts and confidence.** Check saved conflicts among the remaining candidates. In `combined` mode, also check for direct contradictions between the two scopes. The default confidence cutoff is `0.80`, which `filters.minConfidence` can override. If either member of a conflict meets the cutoff, add one `UNRESOLVED_MEMORY_CONFLICT` warning to the response. Both sides are withheld by default. With `filters.includeConflicts` set to `true`, members that meet the cutoff can appear and the warning still applies.
+5. **Rank and limit.** Add the word overlap score and any positive cosine similarity to get relevance. Break ties by freshness (`observedAt`), confidence, evidence authority, importance, then memory ID. Apply `limits.maxMemories` after ranking and after warnings are determined. The default limit is 10.
 
-The context package includes ranked `context` items and `warnings`. The Atlas app turns the items' `content` into bullet text for its answer model.
+Suppose two candidates for the Atlas backend require different languages. The explicit TypeScript requirement has confidence `0.96` and the inferred JavaScript requirement has confidence `0.55`. The engine finds the conflict before applying the `0.80` cutoff. Default retrieval withholds both and warns because the TypeScript requirement meets the cutoff. Set `filters.includeInferred` to `false` and the JavaScript requirement drops out before conflict evaluation. The TypeScript requirement can then appear without a conflict warning.
+
+The context package includes ranked `context` items and `warnings`. The Atlas app turns the items' `content` into bullet text for its answer model. [Retrieval contract](../user_context_engine_prd.md#appendix-b-retrieval-contract) · [Retrieval implementation](../src/retrieval.js)
 
 ## Inspect, update, or forget
 
